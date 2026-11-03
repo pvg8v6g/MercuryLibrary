@@ -197,6 +197,34 @@ public sealed partial class GameCanvasView
         set => SetValue(SelectionThicknessProperty, value);
     }
 
+    /// <summary>
+    /// The DPI every image is loaded at. 0 (the default) uses the DPI saved in each image file.
+    /// Win2D sizes an image by its DPI (a 72 DPI image is drawn 96 / 72 = 1.33x bigger), so pixel art saved at
+    /// different DPIs comes out at different sizes. Setting 96 draws every image one image pixel per pixel.
+    /// </summary>
+    public static readonly DependencyProperty ImageDpiProperty = DependencyProperty.Register(
+        nameof(ImageDpi),
+        typeof(int),
+        typeof(GameCanvasView),
+        new PropertyMetadata(0, OnImageDpiChanged));
+
+    private int _cachedImageDpi;
+
+    private static void OnImageDpiChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var view = (GameCanvasView) d;
+        view._cachedImageDpi = Math.Max(0, (int) e.NewValue);
+
+        // images already loaded at the old DPI are loaded again
+        _ = view.ReloadBitmapsAsync();
+    }
+
+    public int ImageDpi
+    {
+        get => (int) GetValue(ImageDpiProperty);
+        set => SetValue(ImageDpiProperty, value);
+    }
+
     private readonly Dictionary<string, CanvasBitmap> _bitmapCache = new();
     private readonly object _lock = new();
     private double _actualFps;
@@ -298,7 +326,7 @@ public sealed partial class GameCanvasView
                     CanvasBitmap bitmap;
                     try
                     {
-                        bitmap = await CanvasBitmap.LoadAsync(InternalCanvas, fullPath);
+                        bitmap = await LoadBitmapAsync(InternalCanvas, fullPath);
                     }
                     catch
                     {
@@ -365,7 +393,7 @@ public sealed partial class GameCanvasView
                     ? sprite.ImagePath
                     : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, sprite.ImagePath);
 
-                var bitmap = await CanvasBitmap.LoadAsync(sender, fullPath);
+                var bitmap = await LoadBitmapAsync(sender, fullPath);
 
                 lock (_lock)
                 {
@@ -375,6 +403,27 @@ public sealed partial class GameCanvasView
                 Debug.WriteLine($"[DEBUG_LOG] Loaded bitmap: {sprite.ImagePath}");
             }
         }
+    }
+
+    // the file's own DPI unless ImageDpi is set
+    private IAsyncOperation<CanvasBitmap> LoadBitmapAsync(ICanvasResourceCreator creator, string fullPath)
+    {
+        return _cachedImageDpi > 0
+            ? CanvasBitmap.LoadAsync(creator, fullPath, _cachedImageDpi)
+            : CanvasBitmap.LoadAsync(creator, fullPath);
+    }
+
+    private async Task ReloadBitmapsAsync()
+    {
+        lock (_lock)
+        {
+            foreach (var bitmap in _bitmapCache.Values) bitmap.Dispose();
+            _bitmapCache.Clear();
+        }
+
+        // without a device yet CreateResourcesAsync loads everything once there is one
+        if (!InternalCanvas.ReadyToDraw) return;
+        await CreateResourcesAsync(InternalCanvas);
     }
 
     private void OnDrawInternal(ICanvasAnimatedControl sender, CanvasAnimatedDrawEventArgs args)

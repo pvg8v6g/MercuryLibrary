@@ -9,7 +9,7 @@ update loops within a modern Windows application using MVVM patterns.
 
 ### Version
 
-Current version: `1.0.15`
+Current version: `1.0.16`
 
 ### Features
 
@@ -34,9 +34,13 @@ Current version: `1.0.15`
  - **Anchor overlay (v1.0.14)**: `GameCanvasView` now exposes bindable `AnchorRect` and `AnchorColor` properties to draw a reference rectangle (e.g. a red anchor box) behind all sprites; it is hidden by default (`AnchorColor` defaults to transparent).
  - **Blend modes composite against the background (v1.0.15)**: `GameCanvasView` now seeds its render accumulator with the `ClearColor` and anchor overlay, so blend-mode sprites blend against the canvas background and the sprites beneath them instead of against transparency (which previously made blended sprites disappear when no opaque sprite was behind them).
  - **Selection highlight (v1.0.15)**: `GameCanvasView` now exposes bindable `SelectionRect`, `SelectionColor` (default transparent/off) and `SelectionThickness` (default `2`) properties to draw a border rectangle on top of all sprites (e.g. to indicate a selected cell in an editor).
+ - **Optional image DPI (v1.0.16)**: `GameCanvasView` now exposes a bindable `ImageDpi` property (`int`, default `0`). At `0` each image loads at the DPI saved in its file; any other value loads every image at that DPI. Win2D sizes images by DPI (a 72 DPI image is drawn 96 / 72 = 1.33x bigger), so setting `96` draws every image one image pixel per screen pixel no matter what DPI it was saved with.
 
 ### Changes
 
+- 1.0.16
+  - Added a bindable `ImageDpi` property to `GameCanvasView`. Unset (`0`) keeps the old behavior and honors each file's DPI; setting it (e.g. `96`) loads every image at that DPI. Fixes pixel art saved at 72 DPI (Photoshop's default) being drawn 1.33x too big and shimmering as it scrolls, because it was scaled by a fraction instead of a whole number.
+  - Changing `ImageDpi` at runtime reloads the images that were already loaded.
 - 1.0.15
   - `GameCanvasView` seeds its draw accumulator with the `ClearColor` + anchor so blend-mode sprites composite against the background scene (and each other) rather than transparency. Fixes blend modes appearing to "do nothing" when there is no opaque sprite behind the blended sprite.
   - Added bindable `SelectionRect`/`SelectionColor`/`SelectionThickness` properties to `GameCanvasView` that draw a selection border on top of the rendered sprites (off by default).
@@ -66,7 +70,7 @@ Current version: `1.0.15`
 Add the `MercuryLibrary` project to your solution and reference it, or install the NuGet package:
 
 ```bash
-dotnet add package MercuryLibrary --version 1.0.15
+dotnet add package MercuryLibrary --version 1.0.16
 ```
 
 ### Usage
@@ -87,6 +91,13 @@ Then add the `GameCanvasView`. You can bind the `Sprites` collection and the `Up
                         UpdateRate="16.66666667"
                         Sprites="{x:Bind ViewModel.MySprites, Mode=OneWay}"
                         UpdateCallback="{x:Bind ViewModel.UpdateHandler, Mode=OneWay}"/>
+```
+
+Pixel art should usually set `ImageDpi="96"` so every image is drawn at its pixel size, whatever DPI the file was saved with:
+
+```xml
+<mercury:GameCanvasView ImageDpi="96"
+                        Sprites="{x:Bind ViewModel.MySprites, Mode=OneWay}" />
 ```
 
 #### C# (MVVM Update Loop)
