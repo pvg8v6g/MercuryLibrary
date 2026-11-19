@@ -1,4 +1,5 @@
 using Windows.Foundation;
+using Windows.UI;
 using MercuryLibrary.Enumerations;
 using MercuryLibrary.WinUI3Components;
 
@@ -85,6 +86,28 @@ public class PictureBox : PropertyChangedUpdater
     }
 
     public Rect? Viewport
+    {
+        get;
+        set => SetField(ref field, value);
+    }
+
+    // a colour laid over the picture's own pixels (never the empty space around them). The alpha is ignored, the
+    // strength says how much shows: 0 is the picture as it is, 1 is the full tint
+    public Color TintColor
+    {
+        get;
+        set => SetField(ref field, value);
+    }
+
+    public float TintStrength
+    {
+        get;
+        set => SetField(ref field, value);
+    }
+
+    // how the tint mixes with the picture. None lays the colour flat over it (a silhouette at full strength),
+    // multiply, overlay, color and the rest keep the picture's shading
+    public BlendMode? TintBlendMode
     {
         get;
         set => SetField(ref field, value);

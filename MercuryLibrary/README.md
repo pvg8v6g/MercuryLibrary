@@ -9,13 +9,13 @@ update loops within a modern Windows application using MVVM patterns.
 
 ### Version
 
-Current version: `1.0.16`
+Current version: `1.0.19`
 
 ### Features
 
 - **GameCanvasView**: A high-performance canvas control for WinUI 3 powered by Win2D, designed for real-time rendering and game-like applications.
 - **UpdateCallback**: A bindable property to hook into the game update loop from your ViewModel, allowing for clean MVVM-compliant logic.
-- **PictureBox**: A sprite-like component for `GameCanvasView` supporting positioning (X, Y, Z), viewport clipping, blend modes, and image effects (scale, rotation, hue, saturation, contrast, brightness, opacity).
+- **PictureBox**: A sprite-like component for `GameCanvasView` supporting positioning (X, Y, Z), viewport clipping, blend modes, image effects (scale, rotation, hue, saturation, contrast, brightness, opacity) and a color tint.
 - **High Performance**: Leverages Win2D's hardware acceleration for smooth graphics.
 - **WinUI 3 Ready**: Built on the latest Windows App SDK.
 - **New String Is Null or Empty Extension**
@@ -35,9 +35,29 @@ Current version: `1.0.16`
  - **Blend modes composite against the background (v1.0.15)**: `GameCanvasView` now seeds its render accumulator with the `ClearColor` and anchor overlay, so blend-mode sprites blend against the canvas background and the sprites beneath them instead of against transparency (which previously made blended sprites disappear when no opaque sprite was behind them).
  - **Selection highlight (v1.0.15)**: `GameCanvasView` now exposes bindable `SelectionRect`, `SelectionColor` (default transparent/off) and `SelectionThickness` (default `2`) properties to draw a border rectangle on top of all sprites (e.g. to indicate a selected cell in an editor).
  - **Optional image DPI (v1.0.16)**: `GameCanvasView` now exposes a bindable `ImageDpi` property (`int`, default `0`). At `0` each image loads at the DPI saved in its file; any other value loads every image at that DPI. Win2D sizes images by DPI (a 72 DPI image is drawn 96 / 72 = 1.33x bigger), so setting `96` draws every image one image pixel per screen pixel no matter what DPI it was saved with.
+ - **Color tint (v1.0.17)**: `PictureBox` now exposes `TintColor`, `TintStrength` (`0` = off, `1` = full) and `TintBlendMode`. The tint covers only the picture's own pixels (never the transparent space around them), so a character can flash red when hit or turn green when poisoned, and fading `TintStrength` fades the color in and out.
+ - **Distortions (v1.0.18)**: `Shockwave` and `HeatHaze` bend whatever has been drawn under them, like looking through moving glass. Add them to `Sprites` like any picture; their place in the list decides what they bend.
+ - **Weather (v1.0.19)**: `Weather` draws rain, snow or ash over the canvas (or an area of it), with wind, size, speed, an overcast sky, rain splashes and rising ash embers. It animates on its own and stays put in the world when the view scrolls.
 
 ### Changes
 
+- 1.0.19
+  - Added `Weather`, a `PictureBox` that draws falling particles instead of a picture. Put it in `Sprites` after whatever it should fall over. `Kind` is `Rain` (fast streaks angled by the wind, with splashes), `Snow` (swaying flakes) or `Ash` (slow tumbling flakes, with `Embers` the share of particles that glow in `EmberColor` and rise).
+  - `Amount` is particles per 100 x 100 pixels and `Intensity` (`0` to `1`) how much of it is falling; fade `Intensity` to bring the weather in and out a few particles at a time. `Speed`, `Wind` (pixels a second sideways), `Size` and `Color` (its alpha is how see-through the particles are) change the look. `Overcast` (`0` to `1`) darkens the sky under it in `OvercastColor`.
+  - `Width` and `Height` of `0` cover the whole canvas. Set `ScrollX` and `ScrollY` to the camera's position so the weather stays put in the world as the view moves.
+  - Every particle's place is worked out from the canvas' running time, so there is no per-particle state to update or store (at most 6000 are drawn).
+  - The demo app has a Weather section (kind, fade on and off, amount, speed, wind, size, overcast, splashes, embers and a camera scroll).
+- 1.0.18
+  - Added `Distortion`, a `PictureBox` that bends the scene instead of drawing a picture. When `GameCanvasView` reaches one in `Sprites`, it redraws the distortion's area from everything drawn so far through a Win2D `DisplacementMapEffect`. Pictures before it in the list are bent and pictures after it are drawn sharp on top, so the list order (Z order) decides what it distorts. `Strength` is how many pixels the strongest part pulls the picture; at `0` it is skipped.
+  - Added `Shockwave`: a ring around `X`, `Y` with a `Radius`, a `Thickness` and an optional `Glow` (a light edge, `0` to `1`). Grow the radius and lower the strength every update for a blast that spreads out and fades.
+  - Added `HeatHaze`: an area (`X`, `Y` top left, `Width`, `Height`) of shimmering air that moves on its own using the canvas' running time. `Scale` is the ripple size, `Speed` how fast it rises in pixels a second, and `Feather` how far in from the edges it reaches full strength.
+  - The scene's edges are stretched outward under a distortion, so a wave at the edge of the screen doesn't pull in emptiness.
+  - The demo app has Shockwave (fire button, position, strength, thickness, radius, glow, duration) and Heat Haze (strength, ripple size, rise speed, size) sections. The haze sits under the test picture and the shockwave over it, to show the list order at work.
+- 1.0.17
+  - Added `TintColor`, `TintStrength` and `TintBlendMode` to `PictureBox`. `GameCanvasView` masks a flat color with the picture's own alpha, optionally blends it with the picture using `TintBlendMode` (cut back to the picture's pixels afterwards), then mixes the result with the original by `TintStrength`. It runs on the cropped frame before scale and rotation, so the tint lines up with the pixels exactly.
+  - With no `TintBlendMode` the color is laid flat over the picture (a solid silhouette at full strength). With a blend mode such as `Multiply`, `Overlay` or `SoftLight` the picture keeps its shading under the color.
+  - The alpha of `TintColor` is ignored; `TintStrength` controls how much of the tint shows. A strength of `0` (the default) skips the tint entirely.
+  - The demo app has a Tint section (strength, fade in/out, color picker, tint blend mode) for trying it out.
 - 1.0.16
   - Added a bindable `ImageDpi` property to `GameCanvasView`. Unset (`0`) keeps the old behavior and honors each file's DPI; setting it (e.g. `96`) loads every image at that DPI. Fixes pixel art saved at 72 DPI (Photoshop's default) being drawn 1.33x too big and shimmering as it scrolls, because it was scaled by a fraction instead of a whole number.
   - Changing `ImageDpi` at runtime reloads the images that were already loaded.
@@ -70,7 +90,7 @@ Current version: `1.0.16`
 Add the `MercuryLibrary` project to your solution and reference it, or install the NuGet package:
 
 ```bash
-dotnet add package MercuryLibrary --version 1.0.16
+dotnet add package MercuryLibrary --version 1.0.17
 ```
 
 ### Usage
@@ -124,8 +144,8 @@ public void OnUpdate(ICanvasAnimatedControl sender, CanvasAnimatedUpdateEventArg
 Alternatively, you can populate the `Sprites` collection directly in C#:
 
 ```csharp
+using MercuryLibrary.Enumerations;
 using MercuryLibrary.ImageComponents;
-using Microsoft.Graphics.Canvas.Effects;
 using Windows.Foundation;
 using System.Collections.ObjectModel;
 
@@ -135,8 +155,62 @@ GameCanvas.Sprites = new ObservableCollection<PictureBox>
 {
     new PictureBox { ImagePath = "Graphics/under.png", X = 100, Y = 100, Z = 0 },
     new PictureBox { ImagePath = "Graphics/moving.png", X = 200, Y = 200, Z = 1, Viewport = new Rect(48, 0, 48, 48) },
-    new PictureBox { ImagePath = "Graphics/over.png", X = 300, Y = 300, Z = 2, BlendMode = BlendEffectMode.LinearDodge }
+    new PictureBox { ImagePath = "Graphics/over.png", X = 300, Y = 300, Z = 2, BlendMode = BlendMode.LinearDodge }
 };
+```
+
+#### Color Tint
+
+Tint a sprite by giving it a color and a strength. The tint only covers the sprite's own pixels:
+
+```csharp
+using MercuryLibrary.Enumerations;
+using Windows.UI;
+
+// poisoned: green, keeping the sprite's shading
+sprite.TintColor = Color.FromArgb(255, 60, 200, 80);
+sprite.TintBlendMode = BlendMode.Multiply;
+sprite.TintStrength = 0.6f;
+
+// hit: a flat red silhouette
+sprite.TintColor = Color.FromArgb(255, 255, 40, 40);
+sprite.TintBlendMode = null;
+sprite.TintStrength = 1.0f;
+```
+
+To fade a tint in or out, change `TintStrength` a little every update (for example from `0` to `1` over 30 updates). Set it back to `0` to remove the tint.
+
+#### Distortions
+
+A distortion bends everything before it in `Sprites`. Put it after the pictures it should bend:
+
+```csharp
+// lava: the ground shimmers, the characters standing over it stay sharp
+var lava = new HeatHaze { X = 96, Y = 240, Width = 192, Height = 144, Strength = 3, Scale = 32, Speed = 40 };
+Sprites.Add(ground);
+Sprites.Add(lava);
+Sprites.Add(character);
+
+// a blast: everything under it bends, grow it and weaken it every update
+var wave = new Shockwave { X = 400, Y = 300, Thickness = 32, Glow = 0.2f };
+Sprites.Add(wave);
+
+// each update, with progress going from 0 to 1
+wave.Radius = 300 * progress;
+wave.Strength = 16 * (1 - progress);
+```
+
+#### Weather
+
+```csharp
+// a storm over the whole canvas, blown to the right, over everything before it in Sprites
+var rain = new Weather { Kind = WeatherKind.Rain, Amount = 10, Wind = 120, Overcast = 0.4f, Intensity = 0 };
+Sprites.Add(rain);
+
+// each update: fade it in, and keep it in the world as the camera moves
+rain.Intensity = Math.Min(1, rain.Intensity + 0.01f);
+rain.ScrollX = (float) camera.X;
+rain.ScrollY = (float) camera.Y;
 ```
 
 ### Dependencies

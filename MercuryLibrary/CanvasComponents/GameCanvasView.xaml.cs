@@ -9,6 +9,7 @@ using MercuryLibrary.ImageComponents;
 using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.Effects;
 using Microsoft.Graphics.Canvas.UI.Xaml;
+using Windows.Graphics.DirectX;
 using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Windows.UI;
@@ -459,8 +460,24 @@ public sealed partial class GameCanvasView
                         // (Clear/Add during a rebuild) can't throw "Collection was modified"
                         var spriteSnapshot = sprites.ToArray();
 
+                        var seconds = args.Timing.TotalTime.TotalSeconds;
                         foreach (var sprite in spriteSnapshot)
                         {
+                            // a distortion bends everything drawn before it
+                            if (sprite is Distortion distortion)
+                            {
+                                Distort(sender, accumulator, distortion, seconds);
+                                continue;
+                            }
+
+                            // weather draws its particles straight onto the scene
+                            if (sprite is Weather weather)
+                            {
+                                using var weatherDs = accumulator.CreateDrawingSession();
+                                weather.Draw(weatherDs, accumulator.Size, seconds);
+                                continue;
+                            }
+
                             if (string.IsNullOrEmpty(sprite.ImagePath)) continue;
                             if (!_bitmapCache.TryGetValue(sprite.ImagePath, out var bitmap)) continue;
 
@@ -535,6 +552,101 @@ public sealed partial class GameCanvasView
         }
     }
 
+    // bends the scene inside the distortion's area: the area is redrawn from the scene through the displacement map,
+    // then copied back over itself. The scene's edge is stretched outward so a wave at the edge of the screen doesn't
+    // pull in emptiness
+    private static void Distort(ICanvasResourceCreatorWithDpi sender, CanvasRenderTarget scene, Distortion distortion, double seconds)
+    {
+        if (distortion.Strength == 0.0f) return;
+
+        var area = distortion.Area;
+        area.Intersect(new Rect(0, 0, scene.Size.Width, scene.Size.Height));
+        if (area.IsEmpty || area.Width < 1 || area.Height < 1) return;
+
+        // the map covers the distortion's whole area, the part on screen is cut from it
+        var full = distortion.Area;
+        var map = distortion.BuildMap(seconds);
+        using var mapBitmap = CanvasBitmap.CreateFromBytes(sender, map.Pixels, map.Width, map.Height, DirectXPixelFormat.B8G8R8A8UIntNormalized, 96);
+        var place = Matrix3x2.CreateScale((float) (full.Width / map.Width), (float) (full.Height / map.Height)) *
+                    Matrix3x2.CreateTranslation((float) full.X, (float) full.Y);
+        using var placed = new Transform2DEffect
+        {
+            Source = mapBitmap,
+            TransformMatrix = place,
+            InterpolationMode = CanvasImageInterpolation.Linear
+        };
+        using var border = new BorderEffect
+        {
+            Source = scene,
+            ExtendX = CanvasEdgeBehavior.Clamp,
+            ExtendY = CanvasEdgeBehavior.Clamp
+        };
+        using var displaced = new DisplacementMapEffect
+        {
+            Source = border,
+            Displacement = placed,
+            Amount = distortion.Strength * 2.0f,
+            XChannelSelect = EffectChannelSelect.Red,
+            YChannelSelect = EffectChannelSelect.Green
+        };
+
+        using var patch = new CanvasRenderTarget(sender, (float) area.Width, (float) area.Height);
+        using (var ds = patch.CreateDrawingSession())
+        {
+            ds.Clear(Colors.Transparent);
+            ds.DrawImage(displaced, new Vector2((float) -area.X, (float) -area.Y));
+        }
+
+        using var sceneDs = scene.CreateDrawingSession();
+        sceneDs.Blend = CanvasBlend.Copy;
+        sceneDs.DrawImage(patch, new Vector2((float) area.X, (float) area.Y));
+        if (map.Glow is null) return;
+
+        // the light edge goes over the bent picture
+        sceneDs.Blend = CanvasBlend.SourceOver;
+        using var glowBitmap = CanvasBitmap.CreateFromBytes(sender, map.Glow, map.Width, map.Height, DirectXPixelFormat.B8G8R8A8UIntNormalized, 96);
+        sceneDs.DrawImage(glowBitmap, full, new Rect(0, 0, map.Width, map.Height), 1.0f, CanvasImageInterpolation.Linear);
+    }
+
+    private static ICanvasImage Tint(ICanvasImage image, Rect viewport, PictureBox sprite, List<IDisposable> disposables)
+    {
+        var bounds = new Rect(0, 0, viewport.Width, viewport.Height);
+        var color = Color.FromArgb(255, sprite.TintColor.R, sprite.TintColor.G, sprite.TintColor.B);
+
+        // the colour in the picture's shape: a flat colour masked by the picture's alpha
+        var flat = new ColorSourceEffect { Color = color };
+        var flatCropped = new CropEffect { Source = flat, SourceRectangle = bounds };
+        var shaped = new AlphaMaskEffect { Source = flatCropped, AlphaMask = image };
+        disposables.Add(flat);
+        disposables.Add(flatCropped);
+        disposables.Add(shaped);
+
+        ICanvasImage tinted = shaped;
+        if (sprite.TintBlendMode?.GetAttribute<BlendModeAttribute>()?.BlendMode is { } mode)
+        {
+            // blended with the picture, then cut to its pixels again (a blend can spill past them)
+            var blend = new BlendEffect { Background = image, Foreground = shaped, Mode = mode };
+            var cut = new AlphaMaskEffect { Source = blend, AlphaMask = image };
+            disposables.Add(blend);
+            disposables.Add(cut);
+            tinted = cut;
+        }
+
+        // the strength mixes the picture and its tinted self
+        var strength = Math.Clamp(sprite.TintStrength, 0.0f, 1.0f);
+        var mixed = new ArithmeticCompositeEffect
+        {
+            Source1 = image,
+            Source2 = tinted,
+            MultiplyAmount = 0.0f,
+            Source1Amount = 1.0f - strength,
+            Source2Amount = strength,
+            Offset = 0.0f
+        };
+        disposables.Add(mixed);
+        return mixed;
+    }
+
     private static void DrawSprite(CanvasDrawingSession session, ICanvasResourceCreator sender, CanvasBitmap bitmap,
         PictureBox sprite)
     {
@@ -597,6 +709,13 @@ public sealed partial class GameCanvasView
                 };
                 disposables.Add(brightness);
                 image = brightness;
+            }
+
+            // Tint: a flat colour cut to the picture's own pixels, blended with it, then mixed in by the strength.
+            // Done on the cropped picture before scaling, so the cut matches the pixels exactly
+            if (sprite.TintStrength > 0.0f)
+            {
+                image = Tint(image, viewport, sprite, disposables);
             }
 
             // Scale and rotation about the sprite center
