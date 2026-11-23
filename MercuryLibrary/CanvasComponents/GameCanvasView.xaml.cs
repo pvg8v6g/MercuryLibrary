@@ -470,6 +470,13 @@ public sealed partial class GameCanvasView
                                 continue;
                             }
 
+                            // lightning adds its light onto the scene
+                            if (sprite is Lightning lightning)
+                            {
+                                lightning.Draw(sender, accumulator);
+                                continue;
+                            }
+
                             // weather draws its particles straight onto the scene
                             if (sprite is Weather weather)
                             {

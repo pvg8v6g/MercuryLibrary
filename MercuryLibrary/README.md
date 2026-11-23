@@ -9,7 +9,7 @@ update loops within a modern Windows application using MVVM patterns.
 
 ### Version
 
-Current version: `1.0.19`
+Current version: `1.0.20`
 
 ### Features
 
@@ -38,9 +38,16 @@ Current version: `1.0.19`
  - **Color tint (v1.0.17)**: `PictureBox` now exposes `TintColor`, `TintStrength` (`0` = off, `1` = full) and `TintBlendMode`. The tint covers only the picture's own pixels (never the transparent space around them), so a character can flash red when hit or turn green when poisoned, and fading `TintStrength` fades the color in and out.
  - **Distortions (v1.0.18)**: `Shockwave` and `HeatHaze` bend whatever has been drawn under them, like looking through moving glass. Add them to `Sprites` like any picture; their place in the list decides what they bend.
  - **Weather (v1.0.19)**: `Weather` draws rain, snow or ash over the canvas (or an area of it), with wind, size, speed, an overcast sky, rain splashes and rising ash embers. It animates on its own and stays put in the world when the view scrolls.
+ - **Lightning (v1.0.20)**: `Lightning` draws a bolt of lightning from code between two points: jagged at every scale, with forks, a coloured glow around a white-hot core, a glow where it lands and an optional flash over the whole scene. A new `Seed` gives a new bolt, so changing it every few frames makes it crackle.
 
 ### Changes
 
+- 1.0.20
+  - Added `Lightning`, a `PictureBox` that draws a bolt instead of a picture. It runs from `X`, `Y` to `X + ToX`, `Y + ToY`, and its light is added onto everything before it in `Sprites` (an additive blend, so it reads as light rather than paint).
+  - The shape is a straight line split in half 6 times, each new midpoint pushed sideways by a random amount that halves at every split. `Jaggedness` is the first push as a share of the bolt's length (`0` is a straight line, about `0.2` looks natural). `Branches` (`0` to `1`) is the chance of a thinner, dimmer fork at each place one can split off; forks can fork once more.
+  - It's drawn three times: a wide halo and a tighter glow in `Color` (both blurred with a Win2D `GaussianBlurEffect`), then a white-hot core `Thickness` pixels wide. `Glow` is how far the glow spreads, in pixels.
+  - `GroundFlash` is the radius of a soft glow where the bolt lands (`0` for none). `SceneFlash` (`0` to `1`) lights up the whole scene a little, for the first frames of a strike.
+  - `Intensity` fades all of it (`0` draws nothing, a little over `1` is a bright flash). The same `Seed` always draws the same bolt.
 - 1.0.19
   - Added `Weather`, a `PictureBox` that draws falling particles instead of a picture. Put it in `Sprites` after whatever it should fall over. `Kind` is `Rain` (fast streaks angled by the wind, with splashes), `Snow` (swaying flakes) or `Ash` (slow tumbling flakes, with `Embers` the share of particles that glow in `EmberColor` and rise).
   - `Amount` is particles per 100 x 100 pixels and `Intensity` (`0` to `1`) how much of it is falling; fade `Intensity` to bring the weather in and out a few particles at a time. `Speed`, `Wind` (pixels a second sideways), `Size` and `Color` (its alpha is how see-through the particles are) change the look. `Overcast` (`0` to `1`) darkens the sky under it in `OvercastColor`.
@@ -211,6 +218,19 @@ Sprites.Add(rain);
 rain.Intensity = Math.Min(1, rain.Intensity + 0.01f);
 rain.ScrollX = (float) camera.X;
 rain.ScrollY = (float) camera.Y;
+```
+
+#### Lightning
+
+```csharp
+// a bolt from the sky onto a spot, over everything before it in Sprites
+var bolt = new Lightning { X = 400, Y = 0, ToX = 0, ToY = 300, Color = Color.FromArgb(255, 110, 160, 255), Glow = 8 };
+Sprites.Add(bolt);
+
+// each update: a new shape every 2 updates so it crackles, flashing in and fading out
+bolt.Seed = frame / 2;
+bolt.Intensity = frame < 2 ? 1.3f : Math.Max(0, 1 - (frame - 12) / 12f);
+bolt.SceneFlash = frame < 2 ? 0.3f : 0;
 ```
 
 ### Dependencies
