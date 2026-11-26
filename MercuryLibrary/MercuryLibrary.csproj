@@ -15,7 +15,7 @@
         <!-- NuGet Package Properties -->
         <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
         <PackageId>MercuryLibrary</PackageId>
-        <Version>1.0.20</Version>
+        <Version>1.0.21</Version>
         <Authors>Mercury Authors</Authors>
         <Description>A WinUI 3 component library for Mercury projects.</Description>
         <PackageProjectUrl>https://github.com/philb/MercuryLibrary</PackageProjectUrl>
@@ -35,6 +35,16 @@
 
     <ItemGroup>
         <None Include="README.md" Pack="true" PackagePath="\"/>
+    </ItemGroup>
+
+    <!-- the Effekseer player's native half (built by ..\Native\build_bridge.bat). Copied next to the app,
+         and packed where NuGet hands win-x64 apps their native DLLs -->
+    <ItemGroup>
+        <None Include="Native\EffekseerBridge.dll"
+              Link="EffekseerBridge.dll"
+              CopyToOutputDirectory="PreserveNewest"
+              Pack="true"
+              PackagePath="runtimes\win-x64\native\"/>
     </ItemGroup>
 
     <!--

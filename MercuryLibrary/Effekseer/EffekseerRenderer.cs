@@ -1,0 +1,319 @@
+using System.Runtime.InteropServices;
+using MercuryLibrary.ImageComponents;
+using Microsoft.Graphics.Canvas;
+using WinRT;
+
+namespace MercuryLibrary.Effekseer;
+
+/// <summary>
+/// Plays the EffekseerEffect sprites of one canvas. Effekseer draws with Direct3D 11 on Win2D's own device, straight
+/// onto the canvas' scene, so effects blend with what's under them and distortion effects can bend it.
+/// Everything here runs on the canvas' draw thread.
+/// </summary>
+internal sealed class EffekseerRenderer : IDisposable
+{
+    #region Constants
+
+    private const int MaxInstances = 10000;
+    private const int MaxSquares = 10000;
+
+    // Effekseer effects are made to run at 60 frames a second
+    private const double FramesPerSecond = 60.0;
+
+    // Windows.Graphics.DirectX.Direct3D11.IDirect3DDxgiInterfaceAccess, and what's asked of it
+    private static readonly Guid DxgiInterfaceAccess = new("A9B3D012-3DF2-4EE3-B8D1-8695F457D3C1");
+    private static readonly Guid D3D11Device = new("db6f6ddb-ac77-4e88-8253-819df9bbf140");
+    private static readonly Guid D3D11Texture2D = new("6f15aaf2-d208-4e89-9ab4-489535d34f9c");
+
+    #endregion
+
+    #region Fields
+
+    private CanvasDevice? _device;
+    private IntPtr _context;
+    private bool _unavailable;
+    private double _lastSeconds = -1;
+    private readonly Dictionary<string, int> _effects = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<EffekseerEffect, State> _states = new();
+    private readonly HashSet<EffekseerEffect> _drawn = [];
+
+    #endregion
+
+    // what's playing for one sprite
+    private sealed class State
+    {
+        public string Path = string.Empty;
+        public int EffectId;
+        public int Handle = -1;
+        public int SeenPlay;
+        public int SeenStop;
+    }
+
+    #region Frame
+
+    /// <summary>
+    /// Called once at the start of every frame: moves every playing effect on by the time since the last frame.
+    /// </summary>
+    public void BeginFrame(CanvasDevice device, double seconds)
+    {
+        _drawn.Clear();
+
+        var frames = _lastSeconds < 0 ? 0.0 : (seconds - _lastSeconds) * FramesPerSecond;
+        _lastSeconds = seconds;
+        if (_context == IntPtr.Zero || frames <= 0) return;
+
+        // a long stall (a breakpoint, a dragged window) shouldn't jump effects to their end
+        frames = Math.Min(frames, 4.0);
+
+        using (device.Lock())
+        {
+            EffekseerNative.Update(_context, (float) frames);
+        }
+
+        foreach (var (sprite, state) in _states)
+        {
+            if (state.Handle >= 0 && !sprite.Paused) sprite._frame += frames * sprite.Speed;
+        }
+    }
+
+    /// <summary>
+    /// Draws one effect onto the scene, starting, stopping and loading it as its sprite asks.
+    /// </summary>
+    public void Draw(CanvasDevice device, CanvasRenderTarget scene, EffekseerEffect sprite)
+    {
+        _drawn.Add(sprite);
+        if (!EnsureContext(device))
+        {
+            sprite._error = "Effekseer could not start on this graphics device.";
+            return;
+        }
+
+        using (device.Lock())
+        {
+            var state = Sync(sprite);
+            if (state.Handle < 0) return;
+
+            var texture = GetDxgiInterface(scene, D3D11Texture2D);
+            if (texture == IntPtr.Zero) return;
+
+            try
+            {
+                if (EffekseerNative.Begin(_context, texture) == 0) return;
+
+                // the sprite's position is in DIPs, the scene's texture in pixels
+                var dpiScale = scene.Dpi / 96.0f;
+                var referenceHeight = sprite.ReferenceHeight > 0 ? sprite.ReferenceHeight * dpiScale : 0.0f;
+                EffekseerNative.Draw(_context, state.Handle, sprite.X * dpiScale, sprite.Y * dpiScale,
+                    sprite.Mirror ? 1 : 0, referenceHeight);
+                EffekseerNative.End(_context);
+            }
+            finally
+            {
+                Marshal.Release(texture);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Called once at the end of every frame: effects whose sprites left the canvas are stopped.
+    /// </summary>
+    public void EndFrame(CanvasDevice device)
+    {
+        if (_context == IntPtr.Zero || _states.Count == _drawn.Count) return;
+
+        using (device.Lock())
+        {
+            foreach (var sprite in _states.Keys.Where(s => !_drawn.Contains(s)).ToList())
+            {
+                var state = _states[sprite];
+                if (state.Handle >= 0) EffekseerNative.Stop(_context, state.Handle);
+                sprite._isPlaying = false;
+                _states.Remove(sprite);
+            }
+        }
+    }
+
+    #endregion
+
+    #region Playing
+
+    // brings what's playing in line with the sprite: its file, Play and Stop, looping, and its size, turn and speed
+    private State Sync(EffekseerEffect sprite)
+    {
+        if (!_states.TryGetValue(sprite, out var state))
+        {
+            state = new State();
+            _states[sprite] = state;
+        }
+
+        // a new file: whatever was playing stops, and the new one waits for Play (which may already be asked for)
+        if (!string.Equals(state.Path, sprite.EffectPath, StringComparison.OrdinalIgnoreCase))
+        {
+            StopHandle(state, sprite);
+            state.Path = sprite.EffectPath;
+            state.EffectId = LoadEffect(sprite);
+            sprite._frame = 0;
+        }
+
+        if (state.SeenStop != sprite.StopRequest)
+        {
+            state.SeenStop = sprite.StopRequest;
+            StopHandle(state, sprite);
+        }
+
+        var replay = state.SeenPlay != sprite.PlayRequest;
+        state.SeenPlay = sprite.PlayRequest;
+
+        // finished on its own
+        if (state.Handle >= 0 && EffekseerNative.Exists(_context, state.Handle) == 0)
+        {
+            state.Handle = -1;
+            sprite._isPlaying = false;
+            if (sprite.Loop) replay = true;
+        }
+
+        if (replay && state.EffectId != 0)
+        {
+            StopHandle(state, sprite);
+            state.Handle = EffekseerNative.Play(_context, state.EffectId);
+            sprite._frame = 0;
+            sprite._isPlaying = state.Handle >= 0;
+        }
+
+        if (state.Handle >= 0)
+        {
+            EffekseerNative.SetTransform(_context, state.Handle, sprite.RotateX, sprite.RotateY, sprite.RotateZ, sprite.Scale);
+            EffekseerNative.SetSpeed(_context, state.Handle, sprite.Speed);
+            EffekseerNative.SetPaused(_context, state.Handle, sprite.Paused ? 1 : 0);
+        }
+
+        return state;
+    }
+
+    private void StopHandle(State state, EffekseerEffect sprite)
+    {
+        if (state.Handle >= 0) EffekseerNative.Stop(_context, state.Handle);
+        state.Handle = -1;
+        sprite._isPlaying = false;
+    }
+
+    // loads a file once per device; sprites playing the same file share it
+    private int LoadEffect(EffekseerEffect sprite)
+    {
+        sprite._error = null;
+        sprite._length = 0;
+        if (string.IsNullOrWhiteSpace(sprite.EffectPath)) return 0;
+
+        var fullPath = Path.IsPathRooted(sprite.EffectPath)
+            ? sprite.EffectPath
+            : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, sprite.EffectPath);
+
+        if (!_effects.TryGetValue(fullPath, out var id))
+        {
+            if (!File.Exists(fullPath))
+            {
+                sprite._error = $"Not found: {fullPath}";
+                return 0;
+            }
+
+            id = EffekseerNative.Load(_context, fullPath);
+            if (id == 0)
+            {
+                sprite._error = $"Effekseer could not read {Path.GetFileName(fullPath)}.";
+                return 0;
+            }
+
+            _effects[fullPath] = id;
+        }
+
+        sprite._length = EffekseerNative.Length(_context, id);
+        return id;
+    }
+
+    #endregion
+
+    #region Device
+
+    // makes the Effekseer context for this device, again if the device was lost and remade
+    private bool EnsureContext(CanvasDevice device)
+    {
+        if (_context != IntPtr.Zero && ReferenceEquals(device, _device)) return true;
+
+        ReleaseContext();
+        if (_unavailable && ReferenceEquals(device, _device)) return false;
+        _device = device;
+
+        var d3dDevice = GetDxgiInterface(device, D3D11Device);
+        if (d3dDevice == IntPtr.Zero)
+        {
+            _unavailable = true;
+            return false;
+        }
+
+        try
+        {
+            using (device.Lock())
+            {
+                _context = EffekseerNative.Create(d3dDevice, MaxInstances, MaxSquares);
+            }
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
+        {
+            _context = IntPtr.Zero;
+        }
+        finally
+        {
+            Marshal.Release(d3dDevice);
+        }
+
+        _unavailable = _context == IntPtr.Zero;
+        return !_unavailable;
+    }
+
+    private void ReleaseContext()
+    {
+        foreach (var sprite in _states.Keys) sprite._isPlaying = false;
+        _states.Clear();
+        _effects.Clear();
+        if (_context == IntPtr.Zero) return;
+
+        EffekseerNative.Destroy(_context);
+        _context = IntPtr.Zero;
+    }
+
+    // the Direct3D object under a Win2D one (its device, or a render target's texture). Release what's returned
+    private static unsafe IntPtr GetDxgiInterface(object winrtObject, Guid iid)
+    {
+        var unknown = ((IWinRTObject) winrtObject).NativeObject.ThisPtr;
+        var accessIid = DxgiInterfaceAccess;
+        if (Marshal.QueryInterface(unknown, in accessIid, out var access) != 0) return IntPtr.Zero;
+
+        try
+        {
+            // IDirect3DDxgiInterfaceAccess::GetInterface, the first method after IUnknown's three
+            var getInterface = (delegate* unmanaged[Stdcall]<IntPtr, Guid*, IntPtr*, int>) (*(IntPtr**) access)[3];
+            IntPtr result;
+            return getInterface(access, &iid, &result) == 0 ? result : IntPtr.Zero;
+        }
+        finally
+        {
+            Marshal.Release(access);
+        }
+    }
+
+    #endregion
+
+    public void Dispose()
+    {
+        if (_device is null)
+        {
+            ReleaseContext();
+            return;
+        }
+
+        using (_device.Lock())
+        {
+            ReleaseContext();
+        }
+    }
+}

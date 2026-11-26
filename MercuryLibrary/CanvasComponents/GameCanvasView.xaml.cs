@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Numerics;
 using Windows.Foundation;
 using MercuryLibrary.Attributes;
+using MercuryLibrary.Effekseer;
 using MercuryLibrary.Extensions;
 using MercuryLibrary.ImageComponents;
 using Microsoft.Graphics.Canvas;
@@ -227,6 +228,9 @@ public sealed partial class GameCanvasView
     }
 
     private readonly Dictionary<string, CanvasBitmap> _bitmapCache = new();
+
+    // plays the EffekseerEffect sprites; made the first time one is drawn
+    private readonly EffekseerRenderer _effekseer = new();
     private readonly object _lock = new();
     private double _actualFps;
     private ObservableCollection<PictureBox>? _cachedSprites;
@@ -461,8 +465,16 @@ public sealed partial class GameCanvasView
                         var spriteSnapshot = sprites.ToArray();
 
                         var seconds = args.Timing.TotalTime.TotalSeconds;
+                        _effekseer.BeginFrame(sender.Device, seconds);
                         foreach (var sprite in spriteSnapshot)
                         {
+                            // an Effekseer effect draws onto the scene with Direct3D
+                            if (sprite is EffekseerEffect effekseerEffect)
+                            {
+                                _effekseer.Draw(sender.Device, accumulator, effekseerEffect);
+                                continue;
+                            }
+
                             // a distortion bends everything drawn before it
                             if (sprite is Distortion distortion)
                             {
@@ -523,6 +535,8 @@ public sealed partial class GameCanvasView
                                 DrawSprite(ds, sender, bitmap, sprite);
                             }
                         }
+
+                        _effekseer.EndFrame(sender.Device);
                     }
 
                     // Draw the final accumulated result to the screen

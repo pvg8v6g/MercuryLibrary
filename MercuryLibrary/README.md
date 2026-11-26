@@ -9,7 +9,7 @@ update loops within a modern Windows application using MVVM patterns.
 
 ### Version
 
-Current version: `1.0.20`
+Current version: `1.0.21`
 
 ### Features
 
@@ -39,9 +39,19 @@ Current version: `1.0.20`
  - **Distortions (v1.0.18)**: `Shockwave` and `HeatHaze` bend whatever has been drawn under them, like looking through moving glass. Add them to `Sprites` like any picture; their place in the list decides what they bend.
  - **Weather (v1.0.19)**: `Weather` draws rain, snow or ash over the canvas (or an area of it), with wind, size, speed, an overcast sky, rain splashes and rising ash embers. It animates on its own and stays put in the world when the view scrolls.
  - **Lightning (v1.0.20)**: `Lightning` draws a bolt of lightning from code between two points: jagged at every scale, with forks, a coloured glow around a white-hot core, a glow where it lands and an optional flash over the whole scene. A new `Seed` gives a new bolt, so changing it every few frames makes it crackle.
+ - **Effekseer effects (v1.0.21)**: `EffekseerEffect` plays Effekseer particle effects (`.efkefc`, the format used by RPG Maker MZ effect packs) live on the canvas, blending with everything drawn before it. Effects are sized and placed the way RPG Maker MZ shows them, so a pack looks the way its store videos do.
 
 ### Changes
 
+- 1.0.21
+  - Added `EffekseerEffect`, a `PictureBox` that plays an Effekseer effect (`.efkefc`) centred on `X`, `Y`. An `.efkefc` is a recipe rather than a picture: it describes how particles spawn, move and change colour, and its textures, models and materials sit in folders next to it (`Texture`, `Model`, `Materials`). Keep a pack's folders as they come.
+  - `EffectPath` is the file (a full path, or one relative to the app). `Play()` starts it from the beginning (again if it's already playing) and `Stop()` ends it. `Loop` restarts it each time it ends, and `Paused` holds it on its current frame.
+  - `Scale` (`1` is the effect's own size), `Speed` (`1` is normal), `RotateZ` (turns it flat on the screen), `RotateX` and `RotateY` (tilt its 3D parts) and `Mirror` (flips it left to right, for the other side of a battle) change how it plays. `ReferenceHeight` is the screen height the effect is sized for; at `0` it uses the canvas height, as RPG Maker MZ does.
+  - Status is read-only and written by the draw thread without change notifications, so read it on a timer: `IsPlaying`, `Frame` (frames played, at 60 a second), `Length` (its longest run in frames) and `Error` (why the file couldn't be loaded, or `null`).
+  - Each part of an effect keeps the blend mode its artist chose (alpha, add, subtract, multiply), and effects that bend the scene (heat haze, shockwaves) bend what was drawn before them. The sprite's own `BlendMode`, `Opacity` and image-effect properties are not used.
+  - Effekseer doesn't play sound. Packs ship their sounds as separate files (usually `.ogg` in an `SFX` folder), so play them yourself alongside the effect.
+  - It's drawn by Effekseer 1.80 (MIT licence) through Direct3D 11 on Win2D's own device. The native half, `EffekseerBridge.dll`, ships in the package under `runtimes\win-x64\native` and is copied next to the app. It's built with the static C runtime, so it needs nothing beyond Windows. `Native\build_effekseer.bat` downloads and builds Effekseer, and `Native\build_bridge.bat` rebuilds the DLL.
+  - The demo app has an Animations tab for testing effects: it lists every `.efkefc` in a folder and its subfolders, plays the one you click over a backdrop and a target, and has controls for every property above.
 - 1.0.20
   - Added `Lightning`, a `PictureBox` that draws a bolt instead of a picture. It runs from `X`, `Y` to `X + ToX`, `Y + ToY`, and its light is added onto everything before it in `Sprites` (an additive blend, so it reads as light rather than paint).
   - The shape is a straight line split in half 6 times, each new midpoint pushed sideways by a random amount that halves at every split. `Jaggedness` is the first push as a share of the bolt's length (`0` is a straight line, about `0.2` looks natural). `Branches` (`0` to `1`) is the chance of a thinner, dimmer fork at each place one can split off; forks can fork once more.
@@ -97,7 +107,7 @@ Current version: `1.0.20`
 Add the `MercuryLibrary` project to your solution and reference it, or install the NuGet package:
 
 ```bash
-dotnet add package MercuryLibrary --version 1.0.17
+dotnet add package MercuryLibrary --version 1.0.21
 ```
 
 ### Usage
@@ -232,6 +242,23 @@ bolt.Seed = frame / 2;
 bolt.Intensity = frame < 2 ? 1.3f : Math.Max(0, 1 - (frame - 12) / 12f);
 bolt.SceneFlash = frame < 2 ? 0.3f : 0;
 ```
+
+#### Effekseer Effects
+
+```csharp
+// a spell on a target, over everything before it in Sprites
+var spell = new EffekseerEffect { EffectPath = @"Effects\Sanctuary\Heal.efkefc", X = 400, Y = 300 };
+Sprites.Add(spell);
+spell.Play();
+
+// cast by the other side: flip it
+spell.Mirror = true;
+
+// on a timer, check whether it has finished
+if (!spell.IsPlaying) Sprites.Remove(spell);
+```
+
+Effects only run on x64, because `EffekseerBridge.dll` is built for x64.
 
 ### Dependencies
 

@@ -1,0 +1,124 @@
+<Page x:Class="DemoApp.AnimationPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:local="using:DemoApp"
+      xmlns:mercury="using:MercuryLibrary.CanvasComponents">
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="320" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <ScrollViewer Grid.Column="0"
+                      Padding="16"
+                      Background="{ThemeResource LayerFillColorDefaultBrush}">
+            <StackPanel Spacing="10">
+                <TextBlock Text="Animation Tester"
+                           Style="{ThemeResource SubtitleTextBlockStyle}" />
+
+                <TextBlock Text="Plays Effekseer effects (.efkefc). Every effect in the folder and its subfolders is listed; click one to play it."
+                           TextWrapping="Wrap"
+                           Opacity="0.8" />
+
+                <TextBox Header="Folder"
+                         Text="{x:Bind ViewModel.FolderPath, Mode=TwoWay}" />
+
+                <Button Content="Refresh"
+                        HorizontalAlignment="Stretch"
+                        Command="{x:Bind ViewModel.RefreshCommand}" />
+
+                <ListView Height="220"
+                          BorderThickness="1"
+                          BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                          ItemsSource="{x:Bind ViewModel.Effects}"
+                          SelectedItem="{x:Bind ViewModel.SelectedEffect, Mode=TwoWay}">
+                    <ListView.ItemTemplate>
+                        <DataTemplate x:DataType="local:EffectFile">
+                            <TextBlock Text="{x:Bind Name}" TextTrimming="CharacterEllipsis" />
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+
+                <TextBlock Text="{x:Bind ViewModel.Status, Mode=OneWay}"
+                           TextWrapping="Wrap" />
+
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Button Grid.Column="0"
+                            Content="Play"
+                            HorizontalAlignment="Stretch"
+                            Command="{x:Bind ViewModel.PlayCommand}" />
+                    <Button Grid.Column="1"
+                            Content="Stop"
+                            HorizontalAlignment="Stretch"
+                            Command="{x:Bind ViewModel.StopCommand}" />
+                </Grid>
+
+                <CheckBox Content="Loop"
+                          IsChecked="{x:Bind ViewModel.Loop, Mode=TwoWay}" />
+
+                <CheckBox Content="Pause"
+                          IsChecked="{x:Bind ViewModel.Paused, Mode=TwoWay}" />
+
+                <CheckBox Content="Mirror (flip left to right)"
+                          IsChecked="{x:Bind ViewModel.Mirror, Mode=TwoWay}" />
+
+                <CheckBox Content="Show Backdrop"
+                          IsChecked="{x:Bind ViewModel.ShowBackdrop, Mode=TwoWay}" />
+
+                <CheckBox Content="Show Target"
+                          IsChecked="{x:Bind ViewModel.ShowTarget, Mode=TwoWay}" />
+
+                <TextBlock Text="Placement"
+                           Margin="0,12,0,0"
+                           Style="{ThemeResource SubtitleTextBlockStyle}" />
+
+                <TextBlock Text="Position X" />
+                <Slider Minimum="0" Maximum="1200"
+                        Value="{x:Bind ViewModel.X, Mode=TwoWay}" />
+
+                <TextBlock Text="Position Y" />
+                <Slider Minimum="0" Maximum="900"
+                        Value="{x:Bind ViewModel.Y, Mode=TwoWay}" />
+
+                <TextBlock Text="Scale (1.0 = its own size)" />
+                <Slider Minimum="0.1" Maximum="3" StepFrequency="0.05"
+                        Value="{x:Bind ViewModel.Scale, Mode=TwoWay}" />
+
+                <TextBlock Text="Speed (1.0 = normal)" />
+                <Slider Minimum="0.1" Maximum="3" StepFrequency="0.05"
+                        Value="{x:Bind ViewModel.Speed, Mode=TwoWay}" />
+
+                <TextBlock Text="Turn Flat (Z, degrees)" />
+                <Slider Minimum="-180" Maximum="180" StepFrequency="1"
+                        Value="{x:Bind ViewModel.RotateZ, Mode=TwoWay}" />
+
+                <TextBlock Text="Tilt X (degrees)" />
+                <Slider Minimum="-180" Maximum="180" StepFrequency="1"
+                        Value="{x:Bind ViewModel.RotateX, Mode=TwoWay}" />
+
+                <TextBlock Text="Tilt Y (degrees)" />
+                <Slider Minimum="-180" Maximum="180" StepFrequency="1"
+                        Value="{x:Bind ViewModel.RotateY, Mode=TwoWay}" />
+
+                <TextBlock Text="Sized For Screen Height (0 = this canvas, like RPG Maker MZ)"
+                           TextWrapping="Wrap" />
+                <Slider Minimum="0" Maximum="1440" StepFrequency="8"
+                        Value="{x:Bind ViewModel.ReferenceHeight, Mode=TwoWay}" />
+
+                <Button Content="Reset Scale, Speed and Turns"
+                        HorizontalAlignment="Stretch"
+                        Command="{x:Bind ViewModel.ResetCommand}" />
+            </StackPanel>
+        </ScrollViewer>
+
+        <mercury:GameCanvasView Grid.Column="1"
+                                UpdateRate="16.66666667"
+                                ShowFps="True"
+                                Sprites="{x:Bind ViewModel.Sprites, Mode=OneWay}" />
+    </Grid>
+</Page>

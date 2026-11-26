@@ -3,3 +3,11 @@ obj/
 /packages/
 riderModule.iml
 /_ReSharper.Caches/
+# Effekseer source and build (Nativeuild_effekseer.bat downloads and builds it)
+/Native/External/
+# compiler output of the native projects
+/Native/**/*.obj
+/Native/**/*.exe
+/Native/**/*.exp
+/Native/**/*.lib
+/Native/**/*.pdb

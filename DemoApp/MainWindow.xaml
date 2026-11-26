@@ -4,206 +4,215 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:mercury="using:MercuryLibrary.CanvasComponents"
+        xmlns:local="using:DemoApp"
         mc:Ignorable="d"
         Title="Mercury Library Demo App">
 
-    <Grid>
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="320" />
-            <ColumnDefinition Width="*" />
-        </Grid.ColumnDefinitions>
+    <TabView IsAddTabButtonVisible="False" TabWidthMode="SizeToContent">
+        <TabViewItem Header="Image Effects" IsClosable="False">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="320" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
 
-        <ScrollViewer Grid.Column="0"
-                      Padding="16"
-                      Background="{ThemeResource LayerFillColorDefaultBrush}">
-            <StackPanel Spacing="10">
-                <TextBlock Text="Image Effect Tester"
-                           Style="{ThemeResource SubtitleTextBlockStyle}" />
+                <ScrollViewer Grid.Column="0"
+                              Padding="16"
+                              Background="{ThemeResource LayerFillColorDefaultBrush}">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="Image Effect Tester"
+                                   Style="{ThemeResource SubtitleTextBlockStyle}" />
 
-                <TextBlock Text="Position X" />
-                <Slider Minimum="0" Maximum="800"
-                        Value="{x:Bind ViewModel.X, Mode=TwoWay}" />
+                        <TextBlock Text="Position X" />
+                        <Slider Minimum="0" Maximum="800"
+                                Value="{x:Bind ViewModel.X, Mode=TwoWay}" />
 
-                <TextBlock Text="Position Y" />
-                <Slider Minimum="0" Maximum="600"
-                        Value="{x:Bind ViewModel.Y, Mode=TwoWay}" />
+                        <TextBlock Text="Position Y" />
+                        <Slider Minimum="0" Maximum="600"
+                                Value="{x:Bind ViewModel.Y, Mode=TwoWay}" />
 
-                <TextBlock Text="Opacity (1.0 = 100%)" />
-                <Slider Minimum="0" Maximum="1" StepFrequency="0.01"
-                        Value="{x:Bind ViewModel.Opacity, Mode=TwoWay}" />
+                        <TextBlock Text="Opacity (1.0 = 100%)" />
+                        <Slider Minimum="0" Maximum="1" StepFrequency="0.01"
+                                Value="{x:Bind ViewModel.Opacity, Mode=TwoWay}" />
 
-                <TextBlock Text="Scale X (1.0 = 100%)" />
-                <Slider Minimum="0" Maximum="4" StepFrequency="0.05"
-                        Value="{x:Bind ViewModel.ScaleX, Mode=TwoWay}" />
+                        <TextBlock Text="Scale X (1.0 = 100%)" />
+                        <Slider Minimum="0" Maximum="4" StepFrequency="0.05"
+                                Value="{x:Bind ViewModel.ScaleX, Mode=TwoWay}" />
 
-                <TextBlock Text="Scale Y (1.0 = 100%)" />
-                <Slider Minimum="0" Maximum="4" StepFrequency="0.05"
-                        Value="{x:Bind ViewModel.ScaleY, Mode=TwoWay}" />
+                        <TextBlock Text="Scale Y (1.0 = 100%)" />
+                        <Slider Minimum="0" Maximum="4" StepFrequency="0.05"
+                                Value="{x:Bind ViewModel.ScaleY, Mode=TwoWay}" />
 
-                <TextBlock Text="Rotate (degrees)" />
-                <Slider Minimum="-360" Maximum="360" StepFrequency="1"
-                        Value="{x:Bind ViewModel.Rotate, Mode=TwoWay}" />
+                        <TextBlock Text="Rotate (degrees)" />
+                        <Slider Minimum="-360" Maximum="360" StepFrequency="1"
+                                Value="{x:Bind ViewModel.Rotate, Mode=TwoWay}" />
 
-                <TextBlock Text="Hue" />
-                <Slider Minimum="-1" Maximum="1" StepFrequency="0.01"
-                        Value="{x:Bind ViewModel.Hue, Mode=TwoWay}" />
+                        <TextBlock Text="Hue" />
+                        <Slider Minimum="-1" Maximum="1" StepFrequency="0.01"
+                                Value="{x:Bind ViewModel.Hue, Mode=TwoWay}" />
 
-                <TextBlock Text="Saturation" />
-                <Slider Minimum="-1" Maximum="1" StepFrequency="0.01"
-                        Value="{x:Bind ViewModel.Saturation, Mode=TwoWay}" />
+                        <TextBlock Text="Saturation" />
+                        <Slider Minimum="-1" Maximum="1" StepFrequency="0.01"
+                                Value="{x:Bind ViewModel.Saturation, Mode=TwoWay}" />
 
-                <TextBlock Text="Contrast" />
-                <Slider Minimum="-1" Maximum="1" StepFrequency="0.01"
-                        Value="{x:Bind ViewModel.Contrast, Mode=TwoWay}" />
+                        <TextBlock Text="Contrast" />
+                        <Slider Minimum="-1" Maximum="1" StepFrequency="0.01"
+                                Value="{x:Bind ViewModel.Contrast, Mode=TwoWay}" />
 
-                <TextBlock Text="Brightness" />
-                <Slider Minimum="-2" Maximum="2" StepFrequency="0.05"
-                        Value="{x:Bind ViewModel.Brightness, Mode=TwoWay}" />
+                        <TextBlock Text="Brightness" />
+                        <Slider Minimum="-2" Maximum="2" StepFrequency="0.05"
+                                Value="{x:Bind ViewModel.Brightness, Mode=TwoWay}" />
 
-                <CheckBox Content="Use Blend Mode"
-                          IsChecked="{x:Bind ViewModel.UseBlend, Mode=TwoWay}" />
+                        <CheckBox Content="Use Blend Mode"
+                                  IsChecked="{x:Bind ViewModel.UseBlend, Mode=TwoWay}" />
 
-                <TextBlock Text="Blend Mode" />
-                <ComboBox HorizontalAlignment="Stretch"
-                          ItemsSource="{x:Bind ViewModel.BlendModes}"
-                          SelectedItem="{x:Bind ViewModel.SelectedBlendMode, Mode=TwoWay}" />
+                        <TextBlock Text="Blend Mode" />
+                        <ComboBox HorizontalAlignment="Stretch"
+                                  ItemsSource="{x:Bind ViewModel.BlendModes}"
+                                  SelectedItem="{x:Bind ViewModel.SelectedBlendMode, Mode=TwoWay}" />
 
-                <TextBlock Text="Tint"
-                           Margin="0,12,0,0"
-                           Style="{ThemeResource SubtitleTextBlockStyle}" />
+                        <TextBlock Text="Tint"
+                                   Margin="0,12,0,0"
+                                   Style="{ThemeResource SubtitleTextBlockStyle}" />
 
-                <TextBlock Text="Tint Strength (0 = off, 1 = full)" />
-                <Slider Minimum="0" Maximum="1" StepFrequency="0.01"
-                        Value="{x:Bind ViewModel.TintStrength, Mode=TwoWay}" />
+                        <TextBlock Text="Tint Strength (0 = off, 1 = full)" />
+                        <Slider Minimum="0" Maximum="1" StepFrequency="0.01"
+                                Value="{x:Bind ViewModel.TintStrength, Mode=TwoWay}" />
 
-                <CheckBox Content="Fade Tint In (untick: fade out)"
-                          IsChecked="{x:Bind ViewModel.FadeTintOn, Mode=TwoWay}" />
+                        <CheckBox Content="Fade Tint In (untick: fade out)"
+                                  IsChecked="{x:Bind ViewModel.FadeTintOn, Mode=TwoWay}" />
 
-                <ColorPicker Color="{x:Bind ViewModel.TintColor, Mode=TwoWay}"
-                             IsAlphaEnabled="False"
-                             IsMoreButtonVisible="True"
-                             IsColorSliderVisible="True"
-                             IsColorChannelTextInputVisible="True" />
+                        <ColorPicker Color="{x:Bind ViewModel.TintColor, Mode=TwoWay}"
+                                     IsAlphaEnabled="False"
+                                     IsMoreButtonVisible="True"
+                                     IsColorSliderVisible="True"
+                                     IsColorChannelTextInputVisible="True" />
 
-                <CheckBox Content="Use Tint Blend Mode"
-                          IsChecked="{x:Bind ViewModel.UseTintBlend, Mode=TwoWay}" />
+                        <CheckBox Content="Use Tint Blend Mode"
+                                  IsChecked="{x:Bind ViewModel.UseTintBlend, Mode=TwoWay}" />
 
-                <TextBlock Text="Tint Blend Mode (off: flat colour)" />
-                <ComboBox HorizontalAlignment="Stretch"
-                          ItemsSource="{x:Bind ViewModel.BlendModes}"
-                          SelectedItem="{x:Bind ViewModel.SelectedTintBlendMode, Mode=TwoWay}" />
+                        <TextBlock Text="Tint Blend Mode (off: flat colour)" />
+                        <ComboBox HorizontalAlignment="Stretch"
+                                  ItemsSource="{x:Bind ViewModel.BlendModes}"
+                                  SelectedItem="{x:Bind ViewModel.SelectedTintBlendMode, Mode=TwoWay}" />
 
-                <TextBlock Text="Shockwave"
-                           Margin="0,12,0,0"
-                           Style="{ThemeResource SubtitleTextBlockStyle}" />
+                        <TextBlock Text="Shockwave"
+                                   Margin="0,12,0,0"
+                                   Style="{ThemeResource SubtitleTextBlockStyle}" />
 
-                <TextBlock Text="Middle X" />
-                <Slider Minimum="0" Maximum="1200"
-                        Value="{x:Bind ViewModel.WaveX, Mode=TwoWay}" />
+                        <TextBlock Text="Middle X" />
+                        <Slider Minimum="0" Maximum="1200"
+                                Value="{x:Bind ViewModel.WaveX, Mode=TwoWay}" />
 
-                <TextBlock Text="Middle Y" />
-                <Slider Minimum="0" Maximum="900"
-                        Value="{x:Bind ViewModel.WaveY, Mode=TwoWay}" />
+                        <TextBlock Text="Middle Y" />
+                        <Slider Minimum="0" Maximum="900"
+                                Value="{x:Bind ViewModel.WaveY, Mode=TwoWay}" />
 
-                <TextBlock Text="Strength (pixels it pulls the picture)" />
-                <Slider Minimum="0" Maximum="60"
-                        Value="{x:Bind ViewModel.WaveStrength, Mode=TwoWay}" />
+                        <TextBlock Text="Strength (pixels it pulls the picture)" />
+                        <Slider Minimum="0" Maximum="60"
+                                Value="{x:Bind ViewModel.WaveStrength, Mode=TwoWay}" />
 
-                <TextBlock Text="Ring Thickness" />
-                <Slider Minimum="4" Maximum="120"
-                        Value="{x:Bind ViewModel.WaveThickness, Mode=TwoWay}" />
+                        <TextBlock Text="Ring Thickness" />
+                        <Slider Minimum="4" Maximum="120"
+                                Value="{x:Bind ViewModel.WaveThickness, Mode=TwoWay}" />
 
-                <TextBlock Text="Spreads Out To (radius)" />
-                <Slider Minimum="20" Maximum="800"
-                        Value="{x:Bind ViewModel.WaveRadius, Mode=TwoWay}" />
+                        <TextBlock Text="Spreads Out To (radius)" />
+                        <Slider Minimum="20" Maximum="800"
+                                Value="{x:Bind ViewModel.WaveRadius, Mode=TwoWay}" />
 
-                <TextBlock Text="Glow (light edge)" />
-                <Slider Minimum="0" Maximum="1" StepFrequency="0.05"
-                        Value="{x:Bind ViewModel.WaveGlow, Mode=TwoWay}" />
+                        <TextBlock Text="Glow (light edge)" />
+                        <Slider Minimum="0" Maximum="1" StepFrequency="0.05"
+                                Value="{x:Bind ViewModel.WaveGlow, Mode=TwoWay}" />
 
-                <TextBlock Text="Duration (seconds)" />
-                <Slider Minimum="0.1" Maximum="3" StepFrequency="0.1"
-                        Value="{x:Bind ViewModel.WaveDuration, Mode=TwoWay}" />
+                        <TextBlock Text="Duration (seconds)" />
+                        <Slider Minimum="0.1" Maximum="3" StepFrequency="0.1"
+                                Value="{x:Bind ViewModel.WaveDuration, Mode=TwoWay}" />
 
-                <Button Content="Fire Shockwave"
-                        HorizontalAlignment="Stretch"
-                        Command="{x:Bind ViewModel.FireShockwaveCommand}" />
+                        <Button Content="Fire Shockwave"
+                                HorizontalAlignment="Stretch"
+                                Command="{x:Bind ViewModel.FireShockwaveCommand}" />
 
-                <TextBlock Text="Heat Haze"
-                           Margin="0,12,0,0"
-                           Style="{ThemeResource SubtitleTextBlockStyle}" />
+                        <TextBlock Text="Heat Haze"
+                                   Margin="0,12,0,0"
+                                   Style="{ThemeResource SubtitleTextBlockStyle}" />
 
-                <CheckBox Content="Show Heat Haze (under the picture)"
-                          IsChecked="{x:Bind ViewModel.ShowHeatHaze, Mode=TwoWay}" />
+                        <CheckBox Content="Show Heat Haze (under the picture)"
+                                  IsChecked="{x:Bind ViewModel.ShowHeatHaze, Mode=TwoWay}" />
 
-                <TextBlock Text="Strength (pixels)" />
-                <Slider Minimum="0" Maximum="20" StepFrequency="0.5"
-                        Value="{x:Bind ViewModel.HazeStrength, Mode=TwoWay}" />
+                        <TextBlock Text="Strength (pixels)" />
+                        <Slider Minimum="0" Maximum="20" StepFrequency="0.5"
+                                Value="{x:Bind ViewModel.HazeStrength, Mode=TwoWay}" />
 
-                <TextBlock Text="Ripple Size" />
-                <Slider Minimum="4" Maximum="128"
-                        Value="{x:Bind ViewModel.HazeScale, Mode=TwoWay}" />
+                        <TextBlock Text="Ripple Size" />
+                        <Slider Minimum="4" Maximum="128"
+                                Value="{x:Bind ViewModel.HazeScale, Mode=TwoWay}" />
 
-                <TextBlock Text="Rise Speed (pixels a second)" />
-                <Slider Minimum="0" Maximum="200"
-                        Value="{x:Bind ViewModel.HazeSpeed, Mode=TwoWay}" />
+                        <TextBlock Text="Rise Speed (pixels a second)" />
+                        <Slider Minimum="0" Maximum="200"
+                                Value="{x:Bind ViewModel.HazeSpeed, Mode=TwoWay}" />
 
-                <TextBlock Text="Width" />
-                <Slider Minimum="16" Maximum="1200"
-                        Value="{x:Bind ViewModel.HazeWidth, Mode=TwoWay}" />
+                        <TextBlock Text="Width" />
+                        <Slider Minimum="16" Maximum="1200"
+                                Value="{x:Bind ViewModel.HazeWidth, Mode=TwoWay}" />
 
-                <TextBlock Text="Height" />
-                <Slider Minimum="16" Maximum="900"
-                        Value="{x:Bind ViewModel.HazeHeight, Mode=TwoWay}" />
+                        <TextBlock Text="Height" />
+                        <Slider Minimum="16" Maximum="900"
+                                Value="{x:Bind ViewModel.HazeHeight, Mode=TwoWay}" />
 
-                <TextBlock Text="Weather"
-                           Margin="0,12,0,0"
-                           Style="{ThemeResource SubtitleTextBlockStyle}" />
+                        <TextBlock Text="Weather"
+                                   Margin="0,12,0,0"
+                                   Style="{ThemeResource SubtitleTextBlockStyle}" />
 
-                <ComboBox Header="Kind"
-                          HorizontalAlignment="Stretch"
-                          ItemsSource="{x:Bind ViewModel.WeatherKinds}"
-                          SelectedItem="{x:Bind ViewModel.SelectedWeatherKind, Mode=TwoWay}" />
+                        <ComboBox Header="Kind"
+                                  HorizontalAlignment="Stretch"
+                                  ItemsSource="{x:Bind ViewModel.WeatherKinds}"
+                                  SelectedItem="{x:Bind ViewModel.SelectedWeatherKind, Mode=TwoWay}" />
 
-                <CheckBox Content="Weather On (fades in and out over 2 seconds)"
-                          IsChecked="{x:Bind ViewModel.WeatherOn, Mode=TwoWay}" />
+                        <CheckBox Content="Weather On (fades in and out over 2 seconds)"
+                                  IsChecked="{x:Bind ViewModel.WeatherOn, Mode=TwoWay}" />
 
-                <TextBlock Text="Amount (per 100 x 100 pixels)" />
-                <Slider Minimum="0" Maximum="40" StepFrequency="0.5"
-                        Value="{x:Bind ViewModel.WeatherAmount, Mode=TwoWay}" />
+                        <TextBlock Text="Amount (per 100 x 100 pixels)" />
+                        <Slider Minimum="0" Maximum="40" StepFrequency="0.5"
+                                Value="{x:Bind ViewModel.WeatherAmount, Mode=TwoWay}" />
 
-                <TextBlock Text="Speed" />
-                <Slider Minimum="0" Maximum="3" StepFrequency="0.05"
-                        Value="{x:Bind ViewModel.WeatherSpeed, Mode=TwoWay}" />
+                        <TextBlock Text="Speed" />
+                        <Slider Minimum="0" Maximum="3" StepFrequency="0.05"
+                                Value="{x:Bind ViewModel.WeatherSpeed, Mode=TwoWay}" />
 
-                <TextBlock Text="Wind (pixels a second, negative blows left)" />
-                <Slider Minimum="-400" Maximum="400"
-                        Value="{x:Bind ViewModel.WeatherWind, Mode=TwoWay}" />
+                        <TextBlock Text="Wind (pixels a second, negative blows left)" />
+                        <Slider Minimum="-400" Maximum="400"
+                                Value="{x:Bind ViewModel.WeatherWind, Mode=TwoWay}" />
 
-                <TextBlock Text="Size" />
-                <Slider Minimum="0.2" Maximum="4" StepFrequency="0.1"
-                        Value="{x:Bind ViewModel.WeatherSize, Mode=TwoWay}" />
+                        <TextBlock Text="Size" />
+                        <Slider Minimum="0.2" Maximum="4" StepFrequency="0.1"
+                                Value="{x:Bind ViewModel.WeatherSize, Mode=TwoWay}" />
 
-                <TextBlock Text="Overcast (sky darkening)" />
-                <Slider Minimum="0" Maximum="1" StepFrequency="0.05"
-                        Value="{x:Bind ViewModel.WeatherOvercast, Mode=TwoWay}" />
+                        <TextBlock Text="Overcast (sky darkening)" />
+                        <Slider Minimum="0" Maximum="1" StepFrequency="0.05"
+                                Value="{x:Bind ViewModel.WeatherOvercast, Mode=TwoWay}" />
 
-                <CheckBox Content="Rain Splashes"
-                          IsChecked="{x:Bind ViewModel.WeatherSplashes, Mode=TwoWay}" />
+                        <CheckBox Content="Rain Splashes"
+                                  IsChecked="{x:Bind ViewModel.WeatherSplashes, Mode=TwoWay}" />
 
-                <TextBlock Text="Ash Embers (share that glow and rise)" />
-                <Slider Minimum="0" Maximum="1" StepFrequency="0.05"
-                        Value="{x:Bind ViewModel.WeatherEmbers, Mode=TwoWay}" />
+                        <TextBlock Text="Ash Embers (share that glow and rise)" />
+                        <Slider Minimum="0" Maximum="1" StepFrequency="0.05"
+                                Value="{x:Bind ViewModel.WeatherEmbers, Mode=TwoWay}" />
 
-                <TextBlock Text="Camera Scroll (moves the weather the way panning the view would)" />
-                <Slider Minimum="0" Maximum="2000"
-                        Value="{x:Bind ViewModel.WeatherScroll, Mode=TwoWay}" />
-            </StackPanel>
-        </ScrollViewer>
+                        <TextBlock Text="Camera Scroll (moves the weather the way panning the view would)" />
+                        <Slider Minimum="0" Maximum="2000"
+                                Value="{x:Bind ViewModel.WeatherScroll, Mode=TwoWay}" />
+                    </StackPanel>
+                </ScrollViewer>
 
-        <mercury:GameCanvasView x:Name="GameCanvas"
-                                Grid.Column="1"
-                                UpdateRate="16.66666667"
-                                Sprites="{x:Bind ViewModel.Sprites, Mode=OneWay}" />
-    </Grid>
+                <mercury:GameCanvasView x:Name="GameCanvas"
+                                        Grid.Column="1"
+                                        UpdateRate="16.66666667"
+                                        Sprites="{x:Bind ViewModel.Sprites, Mode=OneWay}" />
+            </Grid>
+        </TabViewItem>
+
+        <TabViewItem Header="Animations" IsClosable="False">
+            <local:AnimationPage />
+        </TabViewItem>
+    </TabView>
 </Window>
