@@ -81,7 +81,8 @@ internal sealed class EffekseerRenderer : IDisposable
     /// </summary>
     public void Draw(CanvasDevice device, CanvasRenderTarget scene, EffekseerEffect sprite)
     {
-        _drawn.Add(sprite);
+        // one drawing another's effect keeps nothing of its own, so it isn't counted as drawn: the Source is
+        if (sprite.Source is null) _drawn.Add(sprite);
         if (!EnsureContext(device))
         {
             sprite._error = "Effekseer could not start on this graphics device.";
@@ -90,8 +91,11 @@ internal sealed class EffekseerRenderer : IDisposable
 
         using (device.Lock())
         {
-            var state = Sync(sprite);
-            if (state.Handle < 0) return;
+            // the Source's effect as it was last brought in line, until the Source draws this frame
+            var state = sprite.Source is { } source ? _states.GetValueOrDefault(source) : Sync(sprite);
+            if (state is null || state.Handle < 0) return;
+
+            var partCount = (sprite.Source ?? sprite)._partCount;
 
             var texture = GetDxgiInterface(scene, D3D11Texture2D);
             if (texture == IntPtr.Zero) return;
@@ -103,8 +107,9 @@ internal sealed class EffekseerRenderer : IDisposable
                 // the sprite's position is in DIPs, the scene's texture in pixels
                 var dpiScale = scene.Dpi / 96.0f;
                 var referenceHeight = sprite.ReferenceHeight > 0 ? sprite.ReferenceHeight * dpiScale : 0.0f;
+                var hidden = Hidden(sprite, partCount);
                 EffekseerNative.Draw(_context, state.Handle, sprite.X * dpiScale, sprite.Y * dpiScale,
-                    sprite.Mirror ? 1 : 0, referenceHeight);
+                    sprite.Mirror ? 1 : 0, referenceHeight, (int) sprite.ScreenParts, sprite.Scale, hidden, hidden.Length);
                 EffekseerNative.End(_context);
             }
             finally
@@ -136,6 +141,15 @@ internal sealed class EffekseerRenderer : IDisposable
     #endregion
 
     #region Playing
+
+    // the parts the sprite leaves out: its hidden ones, and every part not in ShownParts when it has them
+    private static int[] Hidden(EffekseerEffect sprite, int partCount)
+    {
+        if (sprite.ShownParts is not { } shown) return sprite.HiddenParts.ToArray();
+
+        var only = shown.ToHashSet();
+        return Enumerable.Range(0, partCount).Where(x => !only.Contains(x)).Union(sprite.HiddenParts).ToArray();
+    }
 
     // brings what's playing in line with the sprite: its file, Play and Stop, looping, and its size, turn and speed
     private State Sync(EffekseerEffect sprite)
@@ -202,6 +216,8 @@ internal sealed class EffekseerRenderer : IDisposable
     {
         sprite._error = null;
         sprite._length = 0;
+        sprite._screenPartCount = 0;
+        sprite._partCount = 0;
         if (string.IsNullOrWhiteSpace(sprite.EffectPath)) return 0;
 
         var fullPath = Path.IsPathRooted(sprite.EffectPath)
@@ -227,6 +243,8 @@ internal sealed class EffekseerRenderer : IDisposable
         }
 
         sprite._length = EffekseerNative.Length(_context, id);
+        sprite._screenPartCount = EffekseerNative.ScreenPartCount(_context, id);
+        sprite._partCount = EffekseerNative.PartCount(_context, id);
         return id;
     }
 

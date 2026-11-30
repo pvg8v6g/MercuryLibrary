@@ -19,6 +19,25 @@ internal static partial class EffekseerNative
     [LibraryImport(Dll, EntryPoint = "efk_unload")]
     public static partial void Unload(IntPtr context, int effectId);
 
+    [LibraryImport(Dll, EntryPoint = "efk_screen_part_count")]
+    public static partial int ScreenPartCount(IntPtr context, int effectId);
+
+    [LibraryImport(Dll, EntryPoint = "efk_part_count")]
+    public static partial int PartCount(IntPtr context, int effectId);
+
+    [LibraryImport(Dll, EntryPoint = "efk_inspect_open", StringMarshalling = StringMarshalling.Utf16)]
+    public static partial IntPtr InspectOpen(string path);
+
+    [LibraryImport(Dll, EntryPoint = "efk_inspect_part_count")]
+    public static partial int InspectPartCount(IntPtr inspection);
+
+    [LibraryImport(Dll, EntryPoint = "efk_inspect_part", StringMarshalling = StringMarshalling.Utf16)]
+    public static partial int InspectPart(IntPtr inspection, int index, out int kind, out float size, out int count,
+        out int screen, [Out] char[] texture, int textureLength);
+
+    [LibraryImport(Dll, EntryPoint = "efk_inspect_close")]
+    public static partial void InspectClose(IntPtr inspection);
+
     [LibraryImport(Dll, EntryPoint = "efk_length")]
     public static partial int Length(IntPtr context, int effectId);
 
@@ -53,7 +72,8 @@ internal static partial class EffekseerNative
     public static partial int Begin(IntPtr context, IntPtr texture);
 
     [LibraryImport(Dll, EntryPoint = "efk_draw")]
-    public static partial void Draw(IntPtr context, int handle, float x, float y, int mirror, float referenceHeight);
+    public static partial void Draw(IntPtr context, int handle, float x, float y, int mirror, float referenceHeight,
+        int screenParts, float scale, int[]? hidden, int hiddenCount);
 
     [LibraryImport(Dll, EntryPoint = "efk_end")]
     public static partial void End(IntPtr context);

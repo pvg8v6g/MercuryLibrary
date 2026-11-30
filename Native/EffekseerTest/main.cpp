@@ -1,5 +1,5 @@
 // Offline test: plays an .efkefc effect with the DX11 renderer and writes every frame to a BMP.
-// It lays the effect out the way RPG Maker MZ does (Sprite_Animation), so the result matches the store videos.
+// It lays the effect out the way EffekseerBridge draws it, so the frames match what the game shows.
 // usage: EffekseerTest.exe <effect.efkefc> <outDir> [width] [height] [maxFrames]
 
 #include <d3d11.h>
@@ -102,8 +102,8 @@ int wmain(int argc, wchar_t** argv)
 	device->CreateTexture2D(&sd, nullptr, &staging);
 
 	auto graphicsDevice = EffekseerRendererDX11::CreateGraphicsDevice(device, context);
-	auto renderer = EffekseerRendererDX11::Renderer::Create(graphicsDevice, 8000);
-	auto manager = Effekseer::Manager::Create(8000);
+	auto renderer = EffekseerRendererDX11::Renderer::Create(graphicsDevice, 40000);
+	auto manager = Effekseer::Manager::Create(40000);
 	manager->SetSpriteRenderer(renderer->CreateSpriteRenderer());
 	manager->SetRibbonRenderer(renderer->CreateRibbonRenderer());
 	manager->SetRingRenderer(renderer->CreateRingRenderer());
@@ -124,14 +124,15 @@ int wmain(int argc, wchar_t** argv)
 	auto backgroundRef = EffekseerRendererDX11::CreateTexture(graphicsDevice, backSrv, nullptr, nullptr);
 	static_cast<EffekseerRenderer::Renderer*>(renderer.Get())->SetBackground(backgroundRef);
 
-	// RPG Maker MZ layout (rmmz_sprites.js, Sprite_Animation): a 4096 square viewport centred on the target,
-	// projection [1,0,0,0 / 0,-1,0,0 / 0,0,1,p / 0,0,0,1] with p = -(4096 / screenHeight), camera at z = -10
+	// the bridge's layout: a 4096 square viewport centred on the target,
+	// projection [1,0,0,0 / 0,1,0,0 / 0,0,1,p / 0,0,0,1] with p = -(4096 / screenHeight), camera at z = -10
 	const float viewportSize = 4096.0f;
 	Effekseer::Matrix44 projection;
 	projection.Indentity();
-	projection.Values[1][1] = -1.0f;
+	// EFK_FLIP_Y=1 draws it upside down, to compare
+	projection.Values[1][1] = _wgetenv(L"EFK_FLIP_Y") ? -1.0f : 1.0f;
 	projection.Values[2][3] = -(viewportSize / (float)height);
-	// MZ's matrix is for WebGL depth (-1..1); Direct3D clips outside 0..1, so remap z: z' = (z + w) / 2
+	// the perspective is written for WebGL depth (-1..1); Direct3D clips outside 0..1, so remap z: z' = (z + w) / 2
 	projection.Values[2][2] = (projection.Values[2][2] + projection.Values[2][3]) * 0.5f;
 	projection.Values[3][2] = (projection.Values[3][2] + projection.Values[3][3]) * 0.5f;
 	Effekseer::Matrix44 camera;

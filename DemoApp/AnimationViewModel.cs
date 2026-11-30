@@ -69,7 +69,7 @@ public class AnimationViewModel : PropertyChangedUpdater
     {
         get;
         set => SetField(ref field, value);
-    } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "animations", "Dreams Circle");
+    } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "animations");
 
     public ObservableCollection<EffectFile> Effects { get; } = [];
 
@@ -231,7 +231,7 @@ public class AnimationViewModel : PropertyChangedUpdater
         }
     }
 
-    // the screen height effects are sized for; 0 sizes them by the canvas the way RPG Maker MZ does
+    // the screen height effects are sized for; 0 sizes them by the canvas
     public double ReferenceHeight
     {
         get;

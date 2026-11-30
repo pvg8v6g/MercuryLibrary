@@ -9,7 +9,7 @@ update loops within a modern Windows application using MVVM patterns.
 
 ### Version
 
-Current version: `1.0.21`
+Current version: `1.0.25`
 
 ### Features
 
@@ -39,14 +39,33 @@ Current version: `1.0.21`
  - **Distortions (v1.0.18)**: `Shockwave` and `HeatHaze` bend whatever has been drawn under them, like looking through moving glass. Add them to `Sprites` like any picture; their place in the list decides what they bend.
  - **Weather (v1.0.19)**: `Weather` draws rain, snow or ash over the canvas (or an area of it), with wind, size, speed, an overcast sky, rain splashes and rising ash embers. It animates on its own and stays put in the world when the view scrolls.
  - **Lightning (v1.0.20)**: `Lightning` draws a bolt of lightning from code between two points: jagged at every scale, with forks, a coloured glow around a white-hot core, a glow where it lands and an optional flash over the whole scene. A new `Seed` gives a new bolt, so changing it every few frames makes it crackle.
- - **Effekseer effects (v1.0.21)**: `EffekseerEffect` plays Effekseer particle effects (`.efkefc`, the format used by RPG Maker MZ effect packs) live on the canvas, blending with everything drawn before it. Effects are sized and placed the way RPG Maker MZ shows them, so a pack looks the way its store videos do.
+ - **Effekseer effects (v1.0.21)**: `EffekseerEffect` plays Effekseer particle effects (`.efkefc`, the format most effect packs come in) live on the canvas, blending with everything drawn before it. Each effect is centred on a point and sized by a screen height.
+ - **Effekseer effects the right way up (v1.0.22)**: effects are no longer drawn upside down, and `RotateZ` turns them clockwise, like `PictureBox.Rotate`.
+ - **Effekseer screen parts (v1.0.23)**: `EffekseerEffect.ScreenParts` decides what happens to the parts of an effect made to cover the whole screen, such as a dim behind it or a full-screen flash: drawn as made, left out, or always across the whole canvas.
+ - **Effekseer hidden parts (v1.0.24)**: `EffekseerPart.Read` lists an effect's parts, and `EffekseerEffect.HiddenParts` leaves any of them out, such as one burst far bigger than the rest of the effect.
+ - **Effekseer effects split across the scene (v1.0.25)**: an `EffekseerEffect` with a `Source` draws another effect's playing effect again, at its own place in the sprites, showing only its `ShownParts`. A magic circle can lie under the characters while its sparks rise over them.
 
 ### Changes
 
+- 1.0.25
+  - Added `EffekseerEffect.Source`. An effect with a `Source` plays nothing of its own: it draws the `Source`'s playing effect again, where it sits in the sprites list. `X`, `Y`, `ReferenceHeight`, `Mirror`, `ScreenParts`, `HiddenParts` and `ShownParts` are its own. The file, `Play`, `Stop`, speed, turn and looping are the `Source`'s. It draws nothing until the `Source` has started, and it stops when the `Source` leaves the canvas.
+  - Added `EffekseerEffect.ShownParts`: the only parts drawn, by number, or `null` (the default) for all of them. Hidden parts stay hidden either way.
+  - Together they split one effect without playing it twice, so random particles stay the same in both halves: give the main effect the floor parts in `HiddenParts`, and put an effect with it as `Source` and the floor parts as `ShownParts` earlier in the sprites, under the characters.
+- 1.0.24
+  - Added `EffekseerPart.Read(path)`, which lists the parts an `.efkefc` draws in order: each one's number, kind (`EffekseerPartKind`: sprite, ribbon, ring, model or track), texture, size in the effect's own units (a ring's outer edge across), how many it spawns, and whether `ScreenParts` treats it as a screen part. It only reads the file, so nothing needs to be drawing.
+  - Added `EffekseerEffect.HiddenParts`: the numbers of parts to leave out of the drawing. Packs sometimes have one burst or flash far bigger than the rest of an effect, and hiding it keeps the rest. Numbers the effect doesn't have are ignored. Give it a new list to change it rather than changing the list in place, because the draw thread reads it.
+  - `EffekseerEffect.PartCount` says how many parts an effect has, once it has loaded.
+- 1.0.23
+  - Added `EffekseerEffect.ScreenParts` (`EffekseerScreenParts`). Many packs dim the screen behind an effect with a huge plain sprite, or flash the whole screen. Those parts grow and shrink with the effect, so a small effect turned them into a box around it. `AsMade` (the default) draws them as before, `Hidden` leaves them out, and `FullScreen` draws them across the whole canvas whatever the effect's size, turn or position.
+  - A screen part is a sprite whose size reaches 100 or more; ordinary parts stay well under that. `EffekseerEffect.ScreenPartCount` says how many an effect has, once it has loaded.
+  - To draw an effect smaller or bigger, prefer `ReferenceHeight` to `Scale`. `ReferenceHeight` sizes the whole picture at once. `Scale` only reaches the parts set to follow their parent's size, and packs often leave sparkles and trails free of it, so those stay full size.
+- 1.0.22
+  - Fixed `EffekseerEffect` drawing every effect upside down: its projection flipped the picture top to bottom. Effects now come out the way up they were made.
+  - `RotateZ` turns an effect clockwise on the screen, the same way `PictureBox.Rotate` turns a picture.
 - 1.0.21
   - Added `EffekseerEffect`, a `PictureBox` that plays an Effekseer effect (`.efkefc`) centred on `X`, `Y`. An `.efkefc` is a recipe rather than a picture: it describes how particles spawn, move and change colour, and its textures, models and materials sit in folders next to it (`Texture`, `Model`, `Materials`). Keep a pack's folders as they come.
   - `EffectPath` is the file (a full path, or one relative to the app). `Play()` starts it from the beginning (again if it's already playing) and `Stop()` ends it. `Loop` restarts it each time it ends, and `Paused` holds it on its current frame.
-  - `Scale` (`1` is the effect's own size), `Speed` (`1` is normal), `RotateZ` (turns it flat on the screen), `RotateX` and `RotateY` (tilt its 3D parts) and `Mirror` (flips it left to right, for the other side of a battle) change how it plays. `ReferenceHeight` is the screen height the effect is sized for; at `0` it uses the canvas height, as RPG Maker MZ does.
+  - `Scale` (`1` is the effect's own size), `Speed` (`1` is normal), `RotateZ` (turns it flat on the screen), `RotateX` and `RotateY` (tilt its 3D parts) and `Mirror` (flips it left to right, for the other side of a battle) change how it plays. `ReferenceHeight` is the screen height the effect is sized for (an effect grows with the screen's height); at `0` it uses the canvas height.
   - Status is read-only and written by the draw thread without change notifications, so read it on a timer: `IsPlaying`, `Frame` (frames played, at 60 a second), `Length` (its longest run in frames) and `Error` (why the file couldn't be loaded, or `null`).
   - Each part of an effect keeps the blend mode its artist chose (alpha, add, subtract, multiply), and effects that bend the scene (heat haze, shockwaves) bend what was drawn before them. The sprite's own `BlendMode`, `Opacity` and image-effect properties are not used.
   - Effekseer doesn't play sound. Packs ship their sounds as separate files (usually `.ogg` in an `SFX` folder), so play them yourself alongside the effect.
@@ -107,7 +126,7 @@ Current version: `1.0.21`
 Add the `MercuryLibrary` project to your solution and reference it, or install the NuGet package:
 
 ```bash
-dotnet add package MercuryLibrary --version 1.0.21
+dotnet add package MercuryLibrary --version 1.0.25
 ```
 
 ### Usage
@@ -256,6 +275,21 @@ spell.Mirror = true;
 
 // on a timer, check whether it has finished
 if (!spell.IsPlaying) Sprites.Remove(spell);
+
+// drawn small (ReferenceHeight sizes every part of it; Scale misses parts that don't follow their parent's size),
+// without the dim it puts behind itself
+var spark = new EffekseerEffect { EffectPath = @"Effects\Spark\Bolt.efkefc", ReferenceHeight = 200,
+    ScreenParts = EffekseerScreenParts.Hidden };
+
+// list its parts and leave out the biggest sprite (EffekseerPart.Read only reads the file)
+var parts = EffekseerPart.Read(@"Effects\Spark\Bolt.efkefc");
+var biggest = parts.Where(x => x.Kind == EffekseerPartKind.Sprite).MaxBy(x => x.Size);
+if (biggest is not null) spark.HiddenParts = [biggest.Index];
+
+// a cast whose magic circle (parts 0 to 3) lies under the characters while the rest rises over them: the circle is
+// drawn by a second effect earlier in Sprites that draws the cast's own playing effect
+var cast = new EffekseerEffect { EffectPath = @"Effects\Cast\Circle.efkefc", RotateX = 50, HiddenParts = [0, 1, 2, 3] };
+var floor = new EffekseerEffect { Source = cast, ShownParts = [0, 1, 2, 3] };
 ```
 
 Effects only run on x64, because `EffekseerBridge.dll` is built for x64.

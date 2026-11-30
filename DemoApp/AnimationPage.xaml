@@ -105,7 +105,7 @@
                 <Slider Minimum="-180" Maximum="180" StepFrequency="1"
                         Value="{x:Bind ViewModel.RotateY, Mode=TwoWay}" />
 
-                <TextBlock Text="Sized For Screen Height (0 = this canvas, like RPG Maker MZ)"
+                <TextBlock Text="Sized For Screen Height (0 = this canvas)"
                            TextWrapping="Wrap" />
                 <Slider Minimum="0" Maximum="1440" StepFrequency="8"
                         Value="{x:Bind ViewModel.ReferenceHeight, Mode=TwoWay}" />

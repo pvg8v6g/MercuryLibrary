@@ -1,22 +1,55 @@
 // EffekseerBridge: a small C API over the Effekseer runtime and its Direct3D 11 renderer, for MercuryLibrary.
-// It draws effects onto a texture of the caller's own D3D11 device (Win2D's), laid out the way RPG Maker MZ does it,
-// so effects made for MZ (Dreams Circle and others) look the same here.
+// It draws effects onto a texture of the caller's own D3D11 device (Win2D's), each centred on a point and sized by
+// a screen height, the layout most Effekseer effect packs are made for.
 //
 // Every call runs on the caller's draw thread while it holds the device lock.
 
 #include <d3d11.h>
 #include <windows.h>
+#include <algorithm>
+#include <cmath>
 #include <map>
+#include <vector>
 
 #include <Effekseer.h>
+#include <Effekseer/Effekseer.EffectNode.h>
+#include <Effekseer/Effekseer.EffectNodeRing.h>
 #include <EffekseerRendererDX11.h>
 
 #define EFK_API extern "C" __declspec(dllexport)
 
 namespace
 {
-// RPG Maker MZ draws each effect into a 4096 pixel square centred on its target (rmmz_sprites.js, Sprite_Animation)
+// each effect is drawn into a 4096 pixel square centred on its target
 constexpr float ViewportSize = 4096.0f;
+
+// a sprite this big or bigger is made to cover the whole screen (a dim or a full-screen flash): packs size those
+// 100 to 200, while the biggest ordinary part in the packs tried was 90
+constexpr float ScreenPartSize = 100.0f;
+
+// how a draw treats the screen parts
+constexpr int ScreenPartsAsMade = 0;
+constexpr int ScreenPartsHidden = 1;
+constexpr int ScreenPartsFullScreen = 2;
+
+// an effect's drawn parts in the order the effect lists them (the numbers a draw hides them by), each marked as
+// screen-wide or not, found when it loads. Drawing shows or hides them through each part's IsRendered flag, which is
+// read as it draws and put back afterwards
+struct Parts
+{
+	std::vector<Effekseer::EffectNodeImplemented*> all;
+	std::vector<bool> isScreen;
+	bool hasScreen = false;
+	float smallestScreen = 0.0f; // the smallest screen part's size, for sizing them to fill the screen
+};
+
+// an effect loaded only to list its parts, with nothing to draw it
+struct Inspection
+{
+	Effekseer::ManagerRef manager;
+	Effekseer::EffectRef effect;
+	Parts parts;
+};
 
 struct Context
 {
@@ -26,6 +59,7 @@ struct Context
 	EffekseerRendererDX11::RendererRef renderer;
 	Effekseer::ManagerRef manager;
 	std::map<int, Effekseer::EffectRef> effects;
+	std::map<const Effekseer::Effect*, Parts> parts;
 	int nextEffectId = 1;
 	float time = 0.0f;
 
@@ -55,6 +89,106 @@ template <typename T> void Release(T*& p)
 		p->Release();
 		p = nullptr;
 	}
+}
+
+// the biggest size a part's scaling reaches (its larger side), or 0 when it's scaled some other way
+float BiggestSize(const Effekseer::ScalingParameter& s)
+{
+	using T = Effekseer::ParameterScalingType;
+	switch (s.ScalingType)
+	{
+	case T::ParameterScalingType_Fixed:
+		return std::max(s.ScalingFixed.Position.X, s.ScalingFixed.Position.Y);
+	case T::ParameterScalingType_PVA:
+		return std::max(s.ScalingPVA.Position.max.x, s.ScalingPVA.Position.max.y);
+	case T::ParameterScalingType_SinglePVA:
+		return s.ScalingSinglePVA.Position.max;
+	case T::ParameterScalingType_SingleEasing:
+		return std::max({s.ScalingSingleEasing.start.max, s.ScalingSingleEasing.middle.max, s.ScalingSingleEasing.end.max});
+	case T::ParameterScalingType_Easing:
+		return std::max({s.ScalingEasing.start.max.x, s.ScalingEasing.start.max.y, s.ScalingEasing.end.max.x,
+						 s.ScalingEasing.end.max.y});
+	default:
+		return 0.0f;
+	}
+}
+
+// how big a part is drawn at most: a ring's outer edge across, anything else its scaling's biggest size
+float PartSize(Effekseer::EffectNodeImplemented* part)
+{
+	if (part->GetType() != Effekseer::EffectNodeType::Ring) return BiggestSize(part->ScalingParam);
+
+	auto& outer = static_cast<Effekseer::EffectNodeRing*>(part)->OuterLocation;
+	float radius = 0.0f;
+	if (outer.type == Effekseer::RingLocationParameter::Fixed) radius = outer.fixed.location.x;
+	else if (outer.type == Effekseer::RingLocationParameter::PVA) radius = outer.pva.location.max.x;
+	else radius = std::max(outer.easing.start.max.x, outer.easing.end.max.x);
+	return radius * 2.0f;
+}
+
+// lists the drawn parts under node in order, marking the screen-wide sprites
+void FindParts(Effekseer::EffectNode* node, Parts& parts)
+{
+	auto type = node->GetType();
+	if (type != Effekseer::EffectNodeType::Root && type != Effekseer::EffectNodeType::NoneType)
+	{
+		auto part = static_cast<Effekseer::EffectNodeImplemented*>(node);
+		if (part->IsRendered)
+		{
+			auto size = BiggestSize(part->ScalingParam);
+			auto screen = type == Effekseer::EffectNodeType::Sprite && size >= ScreenPartSize;
+			parts.all.push_back(part);
+			parts.isScreen.push_back(screen);
+			if (screen)
+			{
+				parts.hasScreen = true;
+				parts.smallestScreen = parts.smallestScreen > 0.0f ? std::min(parts.smallestScreen, size) : size;
+			}
+		}
+	}
+
+	for (int i = 0; i < node->GetChildrenCount(); i++) FindParts(node->GetChild(i), parts);
+}
+
+// shows the parts this pass draws: the screen-wide ones, the rest, or both, never a hidden one
+void ShowParts(Parts& parts, const std::vector<bool>& hidden, bool screen, bool other)
+{
+	for (size_t i = 0; i < parts.all.size(); i++)
+	{
+		parts.all[i]->IsRendered = !hidden[i] && (parts.isScreen[i] ? screen : other);
+	}
+}
+
+void ShowAllParts(Parts& parts)
+{
+	for (auto part : parts.all) part->IsRendered = true;
+}
+
+// one part's details, for a list to pick parts to hide from. kind: 2 sprite, 3 ribbon, 4 ring, 5 model, 6 track.
+// texture gets its first texture's path (as the effect names it), cut to textureLength characters with the null
+int PartInfo(Effekseer::Effect* effect, const Parts& parts, int index, int* kind, float* size, int* count,
+			 int* screen, wchar_t* texture, int textureLength)
+{
+	if (index < 0 || index >= (int)parts.all.size()) return 0;
+
+	auto part = parts.all[index];
+	if (kind) *kind = (int)part->GetType();
+	if (size) *size = PartSize(part);
+	if (count) *count = part->CommonValues.MaxGeneration;
+	if (screen) *screen = parts.isScreen[index] ? 1 : 0;
+	if (texture && textureLength > 0)
+	{
+		texture[0] = 0;
+		auto image = part->GetBasicRenderParameter().TextureIndexes[0];
+		if (image >= 0 && image < effect->GetColorImageCount())
+		{
+			auto path = effect->GetColorImagePath(image);
+			int i = 0;
+			for (; path && path[i] && i < textureLength - 1; i++) texture[i] = (wchar_t)path[i];
+			texture[i] = 0;
+		}
+	}
+	return 1;
 }
 
 void ReleaseBackground(Context* c)
@@ -131,6 +265,7 @@ EFK_API void efk_destroy(void* ctx)
 	if (!c) return;
 	c->manager->StopAllEffects();
 	c->effects.clear();
+	c->parts.clear();
 	ReleaseBackground(c);
 	Release(c->targetView);
 	c->manager.Reset();
@@ -150,13 +285,82 @@ EFK_API int efk_load(void* ctx, const wchar_t* path)
 	if (effect == nullptr) return 0;
 	int id = c->nextEffectId++;
 	c->effects[id] = effect;
+	FindParts(effect->GetRoot(), c->parts[effect.Get()]);
 	return id;
 }
 
 EFK_API void efk_unload(void* ctx, int effectId)
 {
 	auto c = static_cast<Context*>(ctx);
-	if (c) c->effects.erase(effectId);
+	if (!c) return;
+	auto it = c->effects.find(effectId);
+	if (it == c->effects.end()) return;
+	c->parts.erase(it->second.Get());
+	c->effects.erase(it);
+}
+
+// how many parts of the effect are made to cover the whole screen (dims and full-screen flashes)
+EFK_API int efk_screen_part_count(void* ctx, int effectId)
+{
+	auto c = static_cast<Context*>(ctx);
+	if (!c) return 0;
+	auto it = c->effects.find(effectId);
+	if (it == c->effects.end()) return 0;
+	auto p = c->parts.find(it->second.Get());
+	if (p == c->parts.end()) return 0;
+	return (int)std::count(p->second.isScreen.begin(), p->second.isScreen.end(), true);
+}
+
+// how many drawn parts the effect has: the parts efk_draw hides by number, 0 to one less than this
+EFK_API int efk_part_count(void* ctx, int effectId)
+{
+	auto c = static_cast<Context*>(ctx);
+	if (!c) return 0;
+	auto it = c->effects.find(effectId);
+	if (it == c->effects.end()) return 0;
+	auto p = c->parts.find(it->second.Get());
+	return p == c->parts.end() ? 0 : (int)p->second.all.size();
+}
+
+// loads an .efkefc only to list its parts, with no device: no textures are loaded. Returns null when it fails.
+// The parts are numbered the same as the loaded effect's
+EFK_API void* efk_inspect_open(const wchar_t* path)
+{
+	if (!path) return nullptr;
+	auto inspection = new Inspection();
+	inspection->manager = Effekseer::Manager::Create(1);
+	inspection->effect = Effekseer::Effect::Create(inspection->manager, reinterpret_cast<const char16_t*>(path));
+	if (inspection->effect == nullptr)
+	{
+		delete inspection;
+		return nullptr;
+	}
+
+	FindParts(inspection->effect->GetRoot(), inspection->parts);
+	return inspection;
+}
+
+EFK_API int efk_inspect_part_count(void* inspection)
+{
+	return inspection ? (int)static_cast<Inspection*>(inspection)->parts.all.size() : 0;
+}
+
+// one part's details (see PartInfo). Returns 0 when there's no such part
+EFK_API int efk_inspect_part(void* inspection, int index, int* kind, float* size, int* count, int* screen,
+							 wchar_t* texture, int textureLength)
+{
+	if (!inspection) return 0;
+	auto i = static_cast<Inspection*>(inspection);
+	return PartInfo(i->effect.Get(), i->parts, index, kind, size, count, screen, texture, textureLength);
+}
+
+EFK_API void efk_inspect_close(void* inspection)
+{
+	auto i = static_cast<Inspection*>(inspection);
+	if (!i) return;
+	i->effect.Reset();
+	i->manager.Reset();
+	delete i;
 }
 
 // how many frames (at 60 a second) the effect lasts at most. Effects that loop forever give a very large number
@@ -197,14 +401,15 @@ EFK_API int efk_exists(void* ctx, int handle)
 	return c && c->manager->Exists(handle) ? 1 : 0;
 }
 
-// rotation in degrees, scale 1 is the effect's own size, the way MZ's animation settings give them
+// rotation in degrees, scale 1 is the effect's own size. Z turns it
+// clockwise on the screen (Effekseer turns anticlockwise with up as up, so it's passed the other way)
 EFK_API void efk_set_transform(void* ctx, int handle, float rotateX, float rotateY, float rotateZ, float scale)
 {
 	auto c = static_cast<Context*>(ctx);
 	if (!c) return;
 	const float r = 3.14159265f / 180.0f;
 	c->manager->SetLocation(handle, 0.0f, 0.0f, 0.0f);
-	c->manager->SetRotation(handle, rotateX * r, rotateY * r, rotateZ * r);
+	c->manager->SetRotation(handle, rotateX * r, rotateY * r, -rotateZ * r);
 	c->manager->SetScale(handle, scale, scale, scale);
 }
 
@@ -267,14 +472,9 @@ EFK_API int efk_begin(void* ctx, void* texture)
 	return 1;
 }
 
-// draws one effect centred on x, y (pixels on the texture). referenceHeight is the screen height the effect is sized
-// for, as MZ sizes effects by the screen's height: give the texture's height to get MZ's look
-EFK_API void efk_draw(void* ctx, int handle, float x, float y, int mirror, float referenceHeight)
+// draws whichever of the effect's parts are shown, centred on x, y and sized for a screen referenceHeight tall
+static void DrawAt(Context* c, int handle, float x, float y, int mirror, float referenceHeight)
 {
-	auto c = static_cast<Context*>(ctx);
-	if (!c || !c->targetView || !c->manager->Exists(handle)) return;
-	if (referenceHeight <= 0.0f) referenceHeight = (float)c->targetHeight;
-
 	D3D11_VIEWPORT vp{};
 	vp.TopLeftX = x - ViewportSize / 2.0f;
 	vp.TopLeftY = y - ViewportSize / 2.0f;
@@ -284,12 +484,13 @@ EFK_API void efk_draw(void* ctx, int handle, float x, float y, int mirror, float
 	vp.MaxDepth = 1.0f;
 	c->context->RSSetViewports(1, &vp);
 
-	// MZ's projection [x,0,0,0 / 0,-1,0,0 / 0,0,1,p / 0,0,0,1] with p = -(4096 / height), and its camera at z -10.
-	// MZ's numbers are for WebGL depth (-1..1); Direct3D keeps only 0..1, so z is remapped to (z + w) / 2
+	// the projection [x,0,0,0 / 0,1,0,0 / 0,0,1,p / 0,0,0,1] with p = -(4096 / height), and the camera at z -10.
+	// x is -1 to mirror it. The perspective is written for WebGL depth (-1..1); Direct3D keeps only 0..1, so z is
+	// remapped to (z + w) / 2
 	Effekseer::Matrix44 projection;
 	projection.Indentity();
 	projection.Values[0][0] = mirror ? -1.0f : 1.0f;
-	projection.Values[1][1] = -1.0f;
+	projection.Values[1][1] = 1.0f;
 	projection.Values[2][3] = -(ViewportSize / referenceHeight);
 	projection.Values[2][2] = (1.0f + projection.Values[2][3]) * 0.5f;
 	projection.Values[3][2] = 0.5f;
@@ -308,6 +509,50 @@ EFK_API void efk_draw(void* ctx, int handle, float x, float y, int mirror, float
 	dp.ViewProjectionMatrix = c->renderer->GetCameraProjectionMatrix();
 	c->manager->DrawHandle(handle, dp);
 	c->renderer->EndRendering();
+}
+
+// draws one effect centred on x, y (pixels on the texture). referenceHeight is the screen height the effect is sized
+// for (an effect grows with the screen's height): 0 or less uses the texture's height.
+// screenParts says what happens to the parts made to cover the whole screen (dims and full-screen flashes):
+// 0 draws them as made (they shrink and grow with the effect), 1 leaves them out, and 2 draws them across the whole
+// texture whatever the effect's size. scale is the size given to efk_set_transform, which full screen makes up for.
+// hidden lists parts (numbered as efk_part_count counts them) left out of the draw; numbers past the end are ignored
+EFK_API void efk_draw(void* ctx, int handle, float x, float y, int mirror, float referenceHeight, int screenParts,
+					  float scale, const int* hidden, int hiddenCount)
+{
+	auto c = static_cast<Context*>(ctx);
+	if (!c || !c->targetView || !c->manager->Exists(handle)) return;
+	if (referenceHeight <= 0.0f) referenceHeight = (float)c->targetHeight;
+
+	auto effect = c->manager->GetEffect(handle);
+	auto found = effect != nullptr ? c->parts.find(effect.Get()) : c->parts.end();
+	if (found == c->parts.end())
+	{
+		DrawAt(c, handle, x, y, mirror, referenceHeight);
+		return;
+	}
+
+	auto& parts = found->second;
+	std::vector<bool> hide(parts.all.size(), false);
+	for (int i = 0; hidden && i < hiddenCount; i++)
+	{
+		if (hidden[i] >= 0 && hidden[i] < (int)hide.size()) hide[hidden[i]] = true;
+	}
+
+	auto asMade = screenParts == ScreenPartsAsMade || !parts.hasScreen;
+	if (!asMade && screenParts == ScreenPartsFullScreen)
+	{
+		// only the screen parts, centred on the texture and sized so the smallest of them spans its diagonal with a
+		// margin, whichever way the effect is turned. A part S across is S * height / 20 pixels wide
+		auto diagonal = std::sqrt((float)c->targetWidth * c->targetWidth + (float)c->targetHeight * c->targetHeight);
+		auto size = parts.smallestScreen * std::max(scale, 0.0001f);
+		ShowParts(parts, hide, true, false);
+		DrawAt(c, handle, c->targetWidth / 2.0f, c->targetHeight / 2.0f, mirror, 20.0f * diagonal * 1.25f / size);
+	}
+
+	ShowParts(parts, hide, asMade, true);
+	DrawAt(c, handle, x, y, mirror, referenceHeight);
+	ShowAllParts(parts);
 }
 
 // finishes drawing and puts the caller's render targets and viewports back
