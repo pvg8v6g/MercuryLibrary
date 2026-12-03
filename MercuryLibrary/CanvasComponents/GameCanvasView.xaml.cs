@@ -489,6 +489,13 @@ public sealed partial class GameCanvasView
                                 continue;
                             }
 
+                            // a screen transition redraws everything before it as the transition (put it last)
+                            if (sprite is ScreenTransition transition)
+                            {
+                                transition.Draw(sender, accumulator);
+                                continue;
+                            }
+
                             // weather draws its particles straight onto the scene
                             if (sprite is Weather weather)
                             {

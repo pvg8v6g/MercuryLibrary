@@ -9,7 +9,7 @@ update loops within a modern Windows application using MVVM patterns.
 
 ### Version
 
-Current version: `1.0.25`
+Current version: `1.0.26`
 
 ### Features
 
@@ -44,9 +44,24 @@ Current version: `1.0.25`
  - **Effekseer screen parts (v1.0.23)**: `EffekseerEffect.ScreenParts` decides what happens to the parts of an effect made to cover the whole screen, such as a dim behind it or a full-screen flash: drawn as made, left out, or always across the whole canvas.
  - **Effekseer hidden parts (v1.0.24)**: `EffekseerPart.Read` lists an effect's parts, and `EffekseerEffect.HiddenParts` leaves any of them out, such as one burst far bigger than the rest of the effect.
  - **Effekseer effects split across the scene (v1.0.25)**: an `EffekseerEffect` with a `Source` draws another effect's playing effect again, at its own place in the sprites, showing only its `ShownParts`. A magic circle can lie under the characters while its sparks rise over them.
+ - **Screen transitions (v1.0.26)**: `ScreenTransition` takes the whole screen away from a point, the way a battle starts: Shatter, Sun Flare, Swirl, Mosaic, Zoom Blur, Slash, Ink Bleed or Fade. It can tint the screen first, red for an ambush.
 
 ### Changes
 
+- 1.0.26
+  - Added `ScreenTransition`, a `PictureBox` that redraws everything before it in `Sprites` as a transition, so put it last. It starts from `X`, `Y` (in screen pixels), and `Progress` runs it from `0` (the screen as it is) to `1` (fully black). Move `Progress` along once an update. The scene under it keeps drawing, so anything still moving keeps moving inside the transition.
+  - `Style` (`TransitionStyle`) picks how the screen goes:
+    - `Shatter`: glass cracks run out from the point, then the screen breaks into shards that spin, fly out and fall away.
+    - `SunFlare`: a bright yellow lens flare blooms at the point, with a sideways streak, rays and lens ghosts, then the screen zooms into it and burns out.
+    - `Swirl`: the screen twists around the point, more strongly near the middle, and is drawn into it.
+    - `Mosaic`: big square pixels spread out from the point and grow.
+    - `ZoomBlur`: the screen rushes into the point in a radial blur.
+    - `Slash`: a bright cut flashes through the point, then the two halves slide apart.
+    - `InkBleed`: black ink spreads from the point with a wobbling edge, throwing drops ahead of it.
+    - `Fade`: a plain fade to black.
+  - `TintColor` and `TintStrength` colour the screen before it breaks up: the picture's brightness in the tint colour, mixed in by the strength (`TintBlendMode` isn't used). Raise the strength over the first few updates to turn an ambush red.
+  - The same `Seed` always breaks the screen the same way. The shards, the slash's angle and the ink's shape all come from it.
+  - The demo app doesn't have a transitions section yet.
 - 1.0.25
   - Added `EffekseerEffect.Source`. An effect with a `Source` plays nothing of its own: it draws the `Source`'s playing effect again, where it sits in the sprites list. `X`, `Y`, `ReferenceHeight`, `Mirror`, `ScreenParts`, `HiddenParts` and `ShownParts` are its own. The file, `Play`, `Stop`, speed, turn and looping are the `Source`'s. It draws nothing until the `Source` has started, and it stops when the `Source` leaves the canvas.
   - Added `EffekseerEffect.ShownParts`: the only parts drawn, by number, or `null` (the default) for all of them. Hidden parts stay hidden either way.
@@ -126,7 +141,7 @@ Current version: `1.0.25`
 Add the `MercuryLibrary` project to your solution and reference it, or install the NuGet package:
 
 ```bash
-dotnet add package MercuryLibrary --version 1.0.25
+dotnet add package MercuryLibrary --version 1.0.26
 ```
 
 ### Usage
@@ -293,6 +308,21 @@ var floor = new EffekseerEffect { Source = cast, ShownParts = [0, 1, 2, 3] };
 ```
 
 Effects only run on x64, because `EffekseerBridge.dll` is built for x64.
+
+#### Screen Transitions
+
+```csharp
+// a battle starting where the player touched an enemy, last in Sprites so it covers everything
+var transition = new ScreenTransition { Style = TransitionStyle.Shatter, X = 420, Y = 310, Seed = Random.Shared.Next() };
+Sprites.Add(transition);
+
+// each update, over a second at 60 updates a second; at 1 the screen is black and the next scene can load
+transition.Progress = Math.Min(1, transition.Progress + 1 / 60f);
+
+// caught from behind: the screen turns red over the first fifth
+transition.TintColor = Color.FromArgb(255, 255, 40, 30);
+transition.TintStrength = Math.Min(1, transition.Progress / 0.2f) * 0.85f;
+```
 
 ### Dependencies
 
