@@ -9,7 +9,7 @@ update loops within a modern Windows application using MVVM patterns.
 
 ### Version
 
-Current version: `1.0.26`
+Current version: `1.0.27`
 
 ### Features
 
@@ -45,9 +45,18 @@ Current version: `1.0.26`
  - **Effekseer hidden parts (v1.0.24)**: `EffekseerPart.Read` lists an effect's parts, and `EffekseerEffect.HiddenParts` leaves any of them out, such as one burst far bigger than the rest of the effect.
  - **Effekseer effects split across the scene (v1.0.25)**: an `EffekseerEffect` with a `Source` draws another effect's playing effect again, at its own place in the sprites, showing only its `ShownParts`. A magic circle can lie under the characters while its sparks rise over them.
  - **Screen transitions (v1.0.26)**: `ScreenTransition` takes the whole screen away from a point, the way a battle starts: Shatter, Sun Flare, Swirl, Mosaic, Zoom Blur, Slash, Ink Bleed or Fade. It can tint the screen first, red for an ambush.
+ - **Smoke (v1.0.27)**: `Smoke` draws a cloud of smoke from code out of soft, noisy puffs: a burst that rolls out, hangs thick and drifts apart (a smoke bomb or a puff of dust), or a plume that keeps rising and leaning with the wind (a campfire or chimney). It's worked out from its age, so it can be scrubbed to any moment.
 
 ### Changes
 
+- 1.0.27
+  - Added `Smoke`, a `PictureBox` that draws a cloud of smoke instead of a picture. It's drawn over everything before it in `Sprites` with a normal blend, so where it's thick it hides what's behind it.
+  - It's made of `Puffs` soft puffs, each `PuffSize` pixels across when grown. The puff shapes are made from noise once per device (four of them, lumpy-edged and lighter on top), so nothing needs to be loaded. Each puff is drawn twice, two different shapes turning opposite ways, so it churns as it moves. `Churn` (`0` to `1`) is how much they turn.
+  - It plays one of two ways:
+    - A burst (`Looping` off, the default): every puff pops out of `X`, `Y` over the first moments, rolls outward up to `Radius` pixels and slows, grows, stays thick for `Hold` (`0` to `1`) of its life, then thins and drifts apart into wisps. It's gone once `Age` reaches `Duration`.
+    - A plume (`Looping` on): puffs keep rising from `X`, `Y` one after another, widening as they climb and fading out, forever. `Duration` is one puff's life.
+  - `Rise` is how far a puff climbs over its life and `Drift` how far it moves sideways (wind; negative is left), both in pixels. `Squash` (`0` to `1`) spreads it flatter up and down than across, so a burst sits on the ground in a 3/4 view (`1` is round). `Density` (`0` to `1`) is how thick it is, and `Color` tints it.
+  - Everything comes from `Age` (seconds since it started) and `Seed`, so there is no state to update or store: move `Age` along each update to play it, or set it to any time to scrub it. The same `Age` and `Seed` always draw the same cloud, in every run. Puffs are drawn back to front with a Win2D sprite batch (at most 400 puffs).
 - 1.0.26
   - Added `ScreenTransition`, a `PictureBox` that redraws everything before it in `Sprites` as a transition, so put it last. It starts from `X`, `Y` (in screen pixels), and `Progress` runs it from `0` (the screen as it is) to `1` (fully black). Move `Progress` along once an update. The scene under it keeps drawing, so anything still moving keeps moving inside the transition.
   - `Style` (`TransitionStyle`) picks how the screen goes:
@@ -275,6 +284,21 @@ Sprites.Add(bolt);
 bolt.Seed = frame / 2;
 bolt.Intensity = frame < 2 ? 1.3f : Math.Max(0, 1 - (frame - 12) / 12f);
 bolt.SceneFlash = frame < 2 ? 0.3f : 0;
+```
+
+#### Smoke
+
+```csharp
+// a smoke bomb at a spot, over everything before it in Sprites
+var smoke = new Smoke { X = 400, Y = 300, Puffs = 24, PuffSize = 48, Radius = 60, Rise = 30, Duration = 1.5f, Seed = Random.Shared.Next() };
+Sprites.Add(smoke);
+
+// each update: let it play out, then take it away
+smoke.Age += (float) elapsed.TotalSeconds;
+if (smoke.Age >= smoke.Duration) Sprites.Remove(smoke);
+
+// a campfire's smoke: a plume that never ends, leaning with the wind
+var plume = new Smoke { X = 200, Y = 250, Looping = true, Puffs = 14, PuffSize = 28, Radius = 8, Rise = 120, Drift = 25, Duration = 3, Density = 0.5f };
 ```
 
 #### Effekseer Effects

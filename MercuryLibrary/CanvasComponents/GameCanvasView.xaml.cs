@@ -489,6 +489,13 @@ public sealed partial class GameCanvasView
                                 continue;
                             }
 
+                            // smoke draws its puffs over the scene
+                            if (sprite is Smoke smoke)
+                            {
+                                smoke.Draw(sender, accumulator);
+                                continue;
+                            }
+
                             // a screen transition redraws everything before it as the transition (put it last)
                             if (sprite is ScreenTransition transition)
                             {
