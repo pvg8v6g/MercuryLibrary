@@ -1,0 +1,135 @@
+<Page x:Class="DemoApp.WeatherPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:mercury="using:MercuryLibrary.CanvasComponents">
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="320" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <ScrollViewer Grid.Column="0"
+                      Padding="16"
+                      Background="{ThemeResource LayerFillColorDefaultBrush}">
+            <StackPanel Spacing="10">
+                <TextBlock Text="Weather and Fog"
+                           Style="{ThemeResource TitleTextBlockStyle}" />
+
+                <TextBlock Text="Fog drifts under the weather, so rain and snow fall through it. Both fade in and out, and both stay put in the world when the camera scrolls."
+                           TextWrapping="Wrap"
+                           Opacity="0.8" />
+
+                <TextBlock Text="Fog"
+                           Style="{ThemeResource SubtitleTextBlockStyle}" />
+
+                <CheckBox Content="Fog On (fades in and out over 2 seconds)"
+                          IsChecked="{x:Bind ViewModel.FogOn, Mode=TwoWay}" />
+
+                <TextBlock Text="Density" />
+                <Slider Minimum="0" Maximum="1" StepFrequency="0.05"
+                        Value="{x:Bind ViewModel.FogDensity, Mode=TwoWay}" />
+
+                <TextBlock Text="Wisp Size (pixels)" />
+                <Slider Minimum="64" Maximum="1600"
+                        Value="{x:Bind ViewModel.FogScale, Mode=TwoWay}" />
+
+                <TextBlock Text="Wind X (pixels a second, negative blows left)" />
+                <Slider Minimum="-200" Maximum="200"
+                        Value="{x:Bind ViewModel.FogWindX, Mode=TwoWay}" />
+
+                <TextBlock Text="Wind Y (pixels a second, negative blows up)" />
+                <Slider Minimum="-200" Maximum="200"
+                        Value="{x:Bind ViewModel.FogWindY, Mode=TwoWay}" />
+
+                <TextBlock Text="Patchiness (0 an even blanket, 1 banks with clear air)" />
+                <Slider Minimum="0" Maximum="1" StepFrequency="0.05"
+                        Value="{x:Bind ViewModel.FogPatchiness, Mode=TwoWay}" />
+
+                <CheckBox Content="Only an Area (untick: the whole canvas)"
+                          IsChecked="{x:Bind ViewModel.FogInArea, Mode=TwoWay}" />
+
+                <TextBlock Text="Area X (left edge, pixels)" />
+                <Slider Minimum="0" Maximum="1200"
+                        IsEnabled="{x:Bind ViewModel.FogInArea, Mode=OneWay}"
+                        Value="{x:Bind ViewModel.FogX, Mode=TwoWay}" />
+
+                <TextBlock Text="Area Y (top edge, pixels)" />
+                <Slider Minimum="0" Maximum="900"
+                        IsEnabled="{x:Bind ViewModel.FogInArea, Mode=OneWay}"
+                        Value="{x:Bind ViewModel.FogY, Mode=TwoWay}" />
+
+                <TextBlock Text="Area Width (pixels)" />
+                <Slider Minimum="0" Maximum="1200"
+                        IsEnabled="{x:Bind ViewModel.FogInArea, Mode=OneWay}"
+                        Value="{x:Bind ViewModel.FogWidth, Mode=TwoWay}" />
+
+                <TextBlock Text="Area Height (pixels)" />
+                <Slider Minimum="0" Maximum="900"
+                        IsEnabled="{x:Bind ViewModel.FogInArea, Mode=OneWay}"
+                        Value="{x:Bind ViewModel.FogHeight, Mode=TwoWay}" />
+
+                <TextBlock Text="Feather (how far an area's edges fade, pixels)" />
+                <Slider Minimum="0" Maximum="200"
+                        Value="{x:Bind ViewModel.FogFeather, Mode=TwoWay}" />
+
+                <TextBlock Text="Camera Scroll (moves the fog the way panning the view would)" />
+                <Slider Minimum="0" Maximum="2000"
+                        Value="{x:Bind ViewModel.FogScroll, Mode=TwoWay}" />
+
+                <ColorPicker Color="{x:Bind ViewModel.FogColor, Mode=TwoWay}"
+                             IsAlphaEnabled="False"
+                             IsMoreButtonVisible="True"
+                             IsColorSliderVisible="True"
+                             IsColorChannelTextInputVisible="True" />
+
+                <TextBlock Text="Weather"
+                           Margin="0,12,0,0"
+                           Style="{ThemeResource SubtitleTextBlockStyle}" />
+
+                <ComboBox Header="Kind"
+                          HorizontalAlignment="Stretch"
+                          ItemsSource="{x:Bind ViewModel.WeatherKinds}"
+                          SelectedItem="{x:Bind ViewModel.SelectedWeatherKind, Mode=TwoWay}" />
+
+                <CheckBox Content="Weather On (fades in and out over 2 seconds)"
+                          IsChecked="{x:Bind ViewModel.WeatherOn, Mode=TwoWay}" />
+
+                <TextBlock Text="Amount (per 100 x 100 pixels)" />
+                <Slider Minimum="0" Maximum="40" StepFrequency="0.5"
+                        Value="{x:Bind ViewModel.WeatherAmount, Mode=TwoWay}" />
+
+                <TextBlock Text="Speed" />
+                <Slider Minimum="0" Maximum="3" StepFrequency="0.05"
+                        Value="{x:Bind ViewModel.WeatherSpeed, Mode=TwoWay}" />
+
+                <TextBlock Text="Wind (pixels a second, negative blows left)" />
+                <Slider Minimum="-400" Maximum="400"
+                        Value="{x:Bind ViewModel.WeatherWind, Mode=TwoWay}" />
+
+                <TextBlock Text="Size" />
+                <Slider Minimum="0.2" Maximum="4" StepFrequency="0.1"
+                        Value="{x:Bind ViewModel.WeatherSize, Mode=TwoWay}" />
+
+                <TextBlock Text="Overcast (sky darkening)" />
+                <Slider Minimum="0" Maximum="1" StepFrequency="0.05"
+                        Value="{x:Bind ViewModel.WeatherOvercast, Mode=TwoWay}" />
+
+                <CheckBox Content="Rain Splashes"
+                          IsChecked="{x:Bind ViewModel.WeatherSplashes, Mode=TwoWay}" />
+
+                <TextBlock Text="Ash Embers (share that glow and rise)" />
+                <Slider Minimum="0" Maximum="1" StepFrequency="0.05"
+                        Value="{x:Bind ViewModel.WeatherEmbers, Mode=TwoWay}" />
+
+                <TextBlock Text="Camera Scroll (moves the weather the way panning the view would)" />
+                <Slider Minimum="0" Maximum="2000"
+                        Value="{x:Bind ViewModel.WeatherScroll, Mode=TwoWay}" />
+            </StackPanel>
+        </ScrollViewer>
+
+        <mercury:GameCanvasView Grid.Column="1"
+                                UpdateRate="16.66666667"
+                                Sprites="{x:Bind ViewModel.Sprites, Mode=OneWay}" />
+    </Grid>
+</Page>

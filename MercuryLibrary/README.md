@@ -9,7 +9,7 @@ update loops within a modern Windows application using MVVM patterns.
 
 ### Version
 
-Current version: `1.0.29`
+Current version: `1.0.30`
 
 ### Features
 
@@ -47,9 +47,16 @@ Current version: `1.0.29`
  - **Screen transitions (v1.0.26)**: `ScreenTransition` takes the whole screen away from a point, the way a battle starts: Shatter, Sun Flare, Swirl, Mosaic, Zoom Blur, Slash, Ink Bleed or Fade. It can tint the screen first, red for an ambush.
  - **Smoke (v1.0.27)**: `Smoke` draws a cloud of smoke from code out of soft, noisy puffs: a burst that rolls out, hangs thick and drifts apart (a smoke bomb or a puff of dust), or a plume that keeps rising and leaning with the wind (a campfire or chimney). It's worked out from its age, so it can be scrubbed to any moment.
  - **Light map (v1.0.29)**: `LightMap` darkens everything before it in `Sprites` by an `Ambient` colour (night, a cave), and every `PictureBox` with `IsLight` set pushes that darkness back. A lamp at full strength shows the scene as it looks by day, tinted by its colour, and never brighter, so lamps can light a wide area without washing out the map. `Glow` adds a share of each light over the scene so flames still look hot.
+ - **Fog (v1.0.30)**: `Fog` draws drifting fog or mist from code over the canvas or an area of it. Two layers of soft noise drift with the wind at different sizes and speeds so it keeps changing shape, `Patchiness` breaks it into banks with clear air between, an area's edges fade out, and it stays put in the world when the view scrolls. Put it before a `LightMap` and lamps light it at night.
 
 ### Changes
 
+- 1.0.30
+  - Added `Fog`, a `PictureBox` that draws fog instead of a picture, over everything before it in `Sprites`. It covers `X`, `Y`, `Width`, `Height` (the whole canvas when they are `0`), and an area's edges fade out over `Feather` pixels. `Color`, `Density` (`0` to `1`), `Scale` (how big the wisps are, in pixels), `WindX` and `WindY` (pixels a second), `Patchiness` (`0` is an even blanket, `1` is banks with clear air between) and `Intensity` (for fading it in and out). It moves by itself with the canvas clock; set `ScrollX` and `ScrollY` to the camera's position so it stays put in the world.
+  - The noise it's made from is one 256-pixel picture that tiles, made once per device, so nothing needs to be loaded and a big fog costs no more than a small one.
+  - The demo app is split into tabs by topic: Image Effects is only the picture's own settings (position, scale, rotation, colour, blend and tint), and Distortions (shockwave and heat haze), Smoke, and Weather & Fog each have their own tab and canvas.
+  - The demo app's Weather & Fog tab has a Fog section: fade on and off, density, wisp size, wind, patchiness, a camera scroll and a colour picker. Ticking Only an Area keeps the fog to a box set by the Area X, Area Y, Area Width and Area Height sliders, with its edges fading over Feather pixels.
+  - The demo app's Day & Night tab has a Fog tick box that puts fog under the darkness, to show lamps lighting fog at night.
 - 1.0.29
   - Added `LightMap`, a `PictureBox` that darkens the scene instead of drawing a picture. Everything before it in `Sprites` is multiplied by `Ambient` plus every light added together, so the scene is only as dark as the lights leave it. White `Ambient` is no darkness at all.
   - Added `PictureBox.IsLight`. With a `LightMap` in `Sprites`, a light lifts the darkness wherever its picture reaches (a soft white circle tinted with `TintColor` makes a good lamp), and only `Glow` (`0` to `1`, default `0.2`) of it is added over the scene where it sits in the list. With no `LightMap`, a light is drawn like any picture, with its own `BlendMode`.
@@ -292,6 +299,18 @@ Sprites.Add(night);
 // a warm lamp lighting about 220 pixels around it (glow.png is a soft white circle, 256 across)
 var lamp = new PictureBox { ImagePath = "Graphics/glow.png", IsLight = true, TintColor = Color.FromArgb(255, 255, 190, 120), TintStrength = 1, ScaleX = 1.7f, ScaleY = 1.7f };
 Sprites.Add(lamp);
+```
+
+#### Fog
+
+```csharp
+// mist over the whole canvas drifting right, under the light map so the night darkens it and lamps light it
+var fog = new Fog { Density = 0.5f, Scale = 480, WindX = 12, WindY = 3, Patchiness = 0.5f };
+Sprites.Insert(Sprites.IndexOf(lightMap), fog);
+
+// each update: keep it in the world as the camera moves
+fog.ScrollX = (float) camera.X;
+fog.ScrollY = (float) camera.Y;
 ```
 
 #### Lightning

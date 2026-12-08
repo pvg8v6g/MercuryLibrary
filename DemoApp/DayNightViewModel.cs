@@ -39,6 +39,9 @@ public class DayNightViewModel : PropertyChangedUpdater
 
     private readonly LightMap _lightMap = new() { Z = 150 };
 
+    // fog under the light map, so the night darkens it and the lamps light it
+    private readonly Fog _fog = new() { Z = 140, Intensity = 0, Density = 0.6f };
+
     // the lamps, by where their middles are on the canvas
     private readonly (PictureBox Picture, int X, int Y)[] _lamps =
     [
@@ -127,6 +130,13 @@ public class DayNightViewModel : PropertyChangedUpdater
         set => SetField(ref field, value);
     } = true;
 
+    // ticked fades fog in over the map, under the darkness
+    public bool ShowFog
+    {
+        get;
+        set => SetField(ref field, value);
+    }
+
     #endregion
 
     #region Private Methods
@@ -148,6 +158,7 @@ public class DayNightViewModel : PropertyChangedUpdater
             ScaleY = 2
         });
 
+        Sprites.Add(_fog);
         Sprites.Add(_lightMap);
         foreach (var lamp in _lamps)
         {
@@ -171,6 +182,7 @@ public class DayNightViewModel : PropertyChangedUpdater
         var ambient = SkyAt(Hour);
         _lightMap.Ambient = ambient;
         _lightMap.Glow = (float) Glow;
+        _fog.Intensity = Math.Clamp(_fog.Intensity + (ShowFog ? 0.01f : -0.01f), 0, 1);
 
         // how dark it is, 0 by day and 1 at night, from the darkness' brightness
         var night = 1.0 - (((ambient.R + ambient.G + ambient.B) / 3.0) - 64.0) / (255.0 - 64.0);

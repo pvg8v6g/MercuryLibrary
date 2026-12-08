@@ -30,6 +30,9 @@
                 <CheckBox Content="Clock Runs (a day in a minute)"
                           IsChecked="{x:Bind ViewModel.ClockRuns, Mode=TwoWay}" />
 
+                <CheckBox Content="Fog (under the darkness, so the lamps light it)"
+                          IsChecked="{x:Bind ViewModel.ShowFog, Mode=TwoWay}" />
+
                 <TextBlock Text="Lamps"
                            Margin="0,12,0,0"
                            Style="{ThemeResource SubtitleTextBlockStyle}" />

@@ -510,6 +510,13 @@ public sealed partial class GameCanvasView
                                 continue;
                             }
 
+                            // fog drifts over the scene
+                            if (sprite is Fog fog)
+                            {
+                                fog.Draw(sender, accumulator, seconds);
+                                continue;
+                            }
+
                             // smoke draws its puffs over the scene
                             if (sprite is Smoke smoke)
                             {
