@@ -112,4 +112,12 @@ public class PictureBox : PropertyChangedUpdater
         get;
         set => SetField(ref field, value);
     }
+
+    // a light (a lamp's glow): with a LightMap in the sprites it pushes back the light map's darkness, and only its
+    // glow is drawn where it is in the list. With none it's drawn like any picture
+    public bool IsLight
+    {
+        get;
+        set => SetField(ref field, value);
+    }
 }

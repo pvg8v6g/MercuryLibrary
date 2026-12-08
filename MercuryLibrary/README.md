@@ -9,7 +9,7 @@ update loops within a modern Windows application using MVVM patterns.
 
 ### Version
 
-Current version: `1.0.27`
+Current version: `1.0.29`
 
 ### Features
 
@@ -46,9 +46,18 @@ Current version: `1.0.27`
  - **Effekseer effects split across the scene (v1.0.25)**: an `EffekseerEffect` with a `Source` draws another effect's playing effect again, at its own place in the sprites, showing only its `ShownParts`. A magic circle can lie under the characters while its sparks rise over them.
  - **Screen transitions (v1.0.26)**: `ScreenTransition` takes the whole screen away from a point, the way a battle starts: Shatter, Sun Flare, Swirl, Mosaic, Zoom Blur, Slash, Ink Bleed or Fade. It can tint the screen first, red for an ambush.
  - **Smoke (v1.0.27)**: `Smoke` draws a cloud of smoke from code out of soft, noisy puffs: a burst that rolls out, hangs thick and drifts apart (a smoke bomb or a puff of dust), or a plume that keeps rising and leaning with the wind (a campfire or chimney). It's worked out from its age, so it can be scrubbed to any moment.
+ - **Light map (v1.0.29)**: `LightMap` darkens everything before it in `Sprites` by an `Ambient` colour (night, a cave), and every `PictureBox` with `IsLight` set pushes that darkness back. A lamp at full strength shows the scene as it looks by day, tinted by its colour, and never brighter, so lamps can light a wide area without washing out the map. `Glow` adds a share of each light over the scene so flames still look hot.
 
 ### Changes
 
+- 1.0.29
+  - Added `LightMap`, a `PictureBox` that darkens the scene instead of drawing a picture. Everything before it in `Sprites` is multiplied by `Ambient` plus every light added together, so the scene is only as dark as the lights leave it. White `Ambient` is no darkness at all.
+  - Added `PictureBox.IsLight`. With a `LightMap` in `Sprites`, a light lifts the darkness wherever its picture reaches (a soft white circle tinted with `TintColor` makes a good lamp), and only `Glow` (`0` to `1`, default `0.2`) of it is added over the scene where it sits in the list. With no `LightMap`, a light is drawn like any picture, with its own `BlendMode`.
+  - The demo app has a Day & Night tab: a time-of-day slider and running clock, three flickering lamps with reach, brightness, glow and colour, and a Light Map tick box to compare with lamps added the old way.
+- 1.0.28
+  - `Smoke` follows its `Color` far more closely: white smoke is white instead of light grey. The shading under each puff is gentler (the top of a puff is exactly `Color`, the bottom 14% darker), and the middles of the puffs are more solid, so less of what's behind shows through. The edges stay soft.
+  - Fixed `Smoke` turning dark as it faded out, to black at the very end. Its colour was being multiplied by how see-through it was twice; now it keeps its colour and only gets more see-through.
+  - The demo app has a Smoke section: a button that puffs a new burst each time, a Plume tick box that keeps one rising, and sliders and a colour picker for every property. Moving a slider changes the smoke as it plays.
 - 1.0.27
   - Added `Smoke`, a `PictureBox` that draws a cloud of smoke instead of a picture. It's drawn over everything before it in `Sprites` with a normal blend, so where it's thick it hides what's behind it.
   - It's made of `Puffs` soft puffs, each `PuffSize` pixels across when grown. The puff shapes are made from noise once per device (four of them, lumpy-edged and lighter on top), so nothing needs to be loaded. Each puff is drawn twice, two different shapes turning opposite ways, so it churns as it moves. `Churn` (`0` to `1`) is how much they turn.
@@ -271,6 +280,18 @@ Sprites.Add(rain);
 rain.Intensity = Math.Min(1, rain.Intensity + 0.01f);
 rain.ScrollX = (float) camera.X;
 rain.ScrollY = (float) camera.Y;
+```
+
+#### Light Map
+
+```csharp
+// night over the map and everyone on it; lamps anywhere in Sprites push it back
+var night = new LightMap { Ambient = Color.FromArgb(255, 38, 46, 92), Glow = 0.2f };
+Sprites.Add(night);
+
+// a warm lamp lighting about 220 pixels around it (glow.png is a soft white circle, 256 across)
+var lamp = new PictureBox { ImagePath = "Graphics/glow.png", IsLight = true, TintColor = Color.FromArgb(255, 255, 190, 120), TintStrength = 1, ScaleX = 1.7f, ScaleY = 1.7f };
+Sprites.Add(lamp);
 ```
 
 #### Lightning

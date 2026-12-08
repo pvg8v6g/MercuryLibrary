@@ -1,0 +1,70 @@
+<Page x:Class="DemoApp.DayNightPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:mercury="using:MercuryLibrary.CanvasComponents">
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="320" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <ScrollViewer Grid.Column="0"
+                      Padding="16"
+                      Background="{ThemeResource LayerFillColorDefaultBrush}">
+            <StackPanel Spacing="10">
+                <TextBlock Text="Day, Night and Lamps"
+                           Style="{ThemeResource SubtitleTextBlockStyle}" />
+
+                <TextBlock Text="A light map darkens the scene by the time of day, and the lamps push the darkness back. Untick Light Map to compare with the old way, where the lamps are added over the darkened scene."
+                           TextWrapping="Wrap"
+                           Opacity="0.8" />
+
+                <TextBlock Text="{x:Bind ViewModel.HourText, Mode=OneWay}"
+                           Style="{ThemeResource TitleTextBlockStyle}" />
+
+                <TextBlock Text="Time of Day" />
+                <Slider Minimum="0" Maximum="23.99" StepFrequency="0.05"
+                        Value="{x:Bind ViewModel.Hour, Mode=TwoWay}" />
+
+                <CheckBox Content="Clock Runs (a day in a minute)"
+                          IsChecked="{x:Bind ViewModel.ClockRuns, Mode=TwoWay}" />
+
+                <TextBlock Text="Lamps"
+                           Margin="0,12,0,0"
+                           Style="{ThemeResource SubtitleTextBlockStyle}" />
+
+                <CheckBox Content="Light Map (untick: the old additive way)"
+                          IsChecked="{x:Bind ViewModel.UseLightMap, Mode=TwoWay}" />
+
+                <TextBlock Text="Glow (share also added over the scene)" />
+                <Slider Minimum="0" Maximum="1" StepFrequency="0.05"
+                        Value="{x:Bind ViewModel.Glow, Mode=TwoWay}" />
+
+                <TextBlock Text="Brightness" />
+                <Slider Minimum="0" Maximum="1" StepFrequency="0.05"
+                        Value="{x:Bind ViewModel.LampBrightness, Mode=TwoWay}" />
+
+                <TextBlock Text="Reach (pixels from the middle)" />
+                <Slider Minimum="20" Maximum="600"
+                        Value="{x:Bind ViewModel.LampReach, Mode=TwoWay}" />
+
+                <CheckBox Content="Flickers (firelight)"
+                          IsChecked="{x:Bind ViewModel.Flickers, Mode=TwoWay}" />
+
+                <CheckBox Content="Lamps only at night (fade out by day)"
+                          IsChecked="{x:Bind ViewModel.LampsOnlyAtNight, Mode=TwoWay}" />
+
+                <ColorPicker Color="{x:Bind ViewModel.LampColor, Mode=TwoWay}"
+                             IsAlphaEnabled="False"
+                             IsMoreButtonVisible="True"
+                             IsColorSliderVisible="True"
+                             IsColorChannelTextInputVisible="True" />
+            </StackPanel>
+        </ScrollViewer>
+
+        <mercury:GameCanvasView Grid.Column="1"
+                                UpdateRate="16.66666667"
+                                Sprites="{x:Bind ViewModel.Sprites, Mode=OneWay}" />
+    </Grid>
+</Page>

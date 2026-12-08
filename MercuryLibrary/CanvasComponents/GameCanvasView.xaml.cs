@@ -465,9 +465,30 @@ public sealed partial class GameCanvasView
                         var spriteSnapshot = sprites.ToArray();
 
                         var seconds = args.Timing.TotalTime.TotalSeconds;
+                        var lightMap = spriteSnapshot.OfType<LightMap>().FirstOrDefault();
                         _effekseer.BeginFrame(sender.Device, seconds);
                         foreach (var sprite in spriteSnapshot)
                         {
+                            // the darkness, pushed back by every light in the sprites
+                            if (sprite is LightMap darkness)
+                            {
+                                var lit = DrawLightMap(sender, accumulator, darkness, spriteSnapshot);
+                                accumulator.Dispose();
+                                accumulator = lit;
+                                continue;
+                            }
+
+                            // with a light map, a light has already lifted the darkness: only its glow is added here
+                            if (sprite.IsLight && lightMap is not null)
+                            {
+                                if (lightMap.Glow <= 0.0f || !_bitmapCache.TryGetValue(sprite.ImagePath, out var glowBitmap)) continue;
+
+                                using var glowDs = accumulator.CreateDrawingSession();
+                                glowDs.Blend = CanvasBlend.Add;
+                                DrawSprite(glowDs, sender, glowBitmap, sprite, lightMap.Glow);
+                                continue;
+                            }
+
                             // an Effekseer effect draws onto the scene with Direct3D
                             if (sprite is EffekseerEffect effekseerEffect)
                             {
@@ -682,8 +703,37 @@ public sealed partial class GameCanvasView
         return mixed;
     }
 
+    // the light map: a picture filled with the ambient darkness, every light added into it, then the scene multiplied
+    // by it. Lights saturate at white, so the most a light can do is show the scene as it is
+    private CanvasRenderTarget DrawLightMap(ICanvasResourceCreatorWithDpi sender, CanvasRenderTarget scene, LightMap lightMap,
+        PictureBox[] sprites)
+    {
+        using var light = new CanvasRenderTarget(sender, scene.Size);
+        using (var ds = light.CreateDrawingSession())
+        {
+            ds.Clear(Color.FromArgb(255, lightMap.Ambient.R, lightMap.Ambient.G, lightMap.Ambient.B));
+            ds.Blend = CanvasBlend.Add;
+            foreach (var sprite in sprites)
+            {
+                if (!sprite.IsLight || string.IsNullOrEmpty(sprite.ImagePath)) continue;
+                if (_bitmapCache.TryGetValue(sprite.ImagePath, out var bitmap)) DrawSprite(ds, sender, bitmap, sprite);
+            }
+        }
+
+        using var effect = new BlendEffect { Background = scene, Foreground = light, Mode = BlendEffectMode.Multiply };
+        var lit = new CanvasRenderTarget(sender, scene.Size);
+        using (var ds = lit.CreateDrawingSession())
+        {
+            ds.Clear(Colors.Transparent);
+            ds.DrawImage(effect);
+        }
+
+        return lit;
+    }
+
+    // opacity scales the sprite's own opacity (a light's glow is drawn at a share of it)
     private static void DrawSprite(CanvasDrawingSession session, ICanvasResourceCreator sender, CanvasBitmap bitmap,
-        PictureBox sprite)
+        PictureBox sprite, float opacity = 1.0f)
     {
         var viewport = sprite.Viewport ?? new Rect(0, 0, bitmap.Size.Width, bitmap.Size.Height);
         var disposables = new List<IDisposable>();
@@ -770,15 +820,16 @@ public sealed partial class GameCanvasView
             }
 
             // Opacity (1.0 = 100%)
-            if (sprite.Opacity != 1.0f)
+            var shown = sprite.Opacity * opacity;
+            if (shown != 1.0f)
             {
-                var opacity = new OpacityEffect
+                var fade = new OpacityEffect
                 {
                     Source = image,
-                    Opacity = Math.Clamp(sprite.Opacity, 0.0f, 1.0f)
+                    Opacity = Math.Clamp(shown, 0.0f, 1.0f)
                 };
-                disposables.Add(opacity);
-                image = opacity;
+                disposables.Add(fade);
+                image = fade;
             }
 
             session.DrawImage(image, new Vector2(sprite.X, sprite.Y));

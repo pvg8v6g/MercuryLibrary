@@ -163,7 +163,9 @@ public class Smoke : PictureBox
                 foreach (var (shape, turn, share) in Layers(puff))
                 {
                     var alpha = puff.Alpha * share;
-                    var tint = new Vector4(Color.R / 255f * puff.Light * alpha, Color.G / 255f * puff.Light * alpha, Color.B / 255f * puff.Light * alpha, alpha);
+                    // a plain colour: the sprite batch multiplies it by its alpha itself, so it mustn't be done here too
+                    // (doing it twice darkened every puff as it faded, to black at the end)
+                    var tint = new Vector4(Color.R / 255f * puff.Light, Color.G / 255f * puff.Light, Color.B / 255f * puff.Light, alpha);
                     batch.Draw(shapes[shape], Placement(puff, turn), tint);
                 }
             }
@@ -222,7 +224,7 @@ public class Smoke : PictureBox
             var start = (float) (random.NextDouble() * Math.PI * 2);
             var climb = 0.6f + (0.8f * (float) random.NextDouble());
             var hold = Math.Clamp(Hold * (0.8f + (0.4f * (float) random.NextDouble())), 0.05f, 0.95f);
-            var light = 0.88f + (0.17f * (float) random.NextDouble());
+            var light = 0.94f + (0.06f * (float) random.NextDouble());
             var shape = random.Next(Variants);
 
             Vector2 offset;
@@ -259,8 +261,8 @@ public class Smoke : PictureBox
     // a puff is drawn as two shapes turning opposite ways, which churns it
     private static IEnumerable<(int Shape, float Turn, float Share)> Layers(Puff puff)
     {
-        yield return (puff.Shape, puff.Turn, 0.65f);
-        yield return ((puff.Shape + 1) % Variants, -puff.Turn * 0.7f + 1.3f, 0.5f);
+        yield return (puff.Shape, puff.Turn, 0.8f);
+        yield return ((puff.Shape + 1) % Variants, -puff.Turn * 0.7f + 1.3f, 0.6f);
     }
 
     // scales a puff shape to its size, turns it about its middle and moves it into place
@@ -341,10 +343,10 @@ public class Smoke : PictureBox
                 var shape = 1 - Smooth((edge - 0.35f) / 0.6f);
                 if (shape <= 0) continue;
 
-                // denser in places, and lit from above
+                // denser in places, and lit from above: the top is the smoke's own colour, the bottom a little darker
                 var inside = Fbm((x * 4.5f) + 3, (y * 4.5f) + 7, seed + 17);
-                var a = shape * (0.7f + (0.3f * inside));
-                var light = Math.Clamp(1.0f - (0.32f * ((y + 1) / 2)) + ((inside - 0.5f) * 0.12f), 0, 1);
+                var a = shape * (0.85f + (0.15f * inside));
+                var light = Math.Clamp(1.0f - (0.14f * ((y + 1) / 2)) + ((inside - 0.5f) * 0.08f), 0, 1);
 
                 var i = ((row * PuffTexels) + column) * 4;
                 var value = (byte) Math.Clamp(light * a * 255, 0, 255);
