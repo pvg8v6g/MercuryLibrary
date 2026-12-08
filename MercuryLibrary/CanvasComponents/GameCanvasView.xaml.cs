@@ -314,19 +314,17 @@ public sealed partial class GameCanvasView
                 // will load every sprite once the device is available.
                 if (!InternalCanvas.ReadyToDraw) break;
 
-                foreach (PictureBox sprite in e.NewItems)
+                foreach (var path in e.NewItems.OfType<PictureBox>().SelectMany(ImagePaths))
                 {
-                    if (string.IsNullOrEmpty(sprite?.ImagePath)) continue;
-
                     // Check if already loaded
                     lock (_lock)
                     {
-                        if (_bitmapCache.ContainsKey(sprite.ImagePath)) continue;
+                        if (_bitmapCache.ContainsKey(path)) continue;
                     }
 
-                    var fullPath = Path.IsPathRooted(sprite.ImagePath)
-                        ? sprite.ImagePath
-                        : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, sprite.ImagePath);
+                    var fullPath = Path.IsPathRooted(path)
+                        ? path
+                        : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, path);
 
                     CanvasBitmap bitmap;
                     try
@@ -342,7 +340,7 @@ public sealed partial class GameCanvasView
 
                     lock (_lock)
                     {
-                        _bitmapCache[sprite.ImagePath] = bitmap;
+                        _bitmapCache[path] = bitmap;
                     }
                 }
 
@@ -351,15 +349,13 @@ public sealed partial class GameCanvasView
             // When sprites are removed, dispose their bitmaps
             case NotifyCollectionChangedAction.Remove when e.OldItems != null:
             {
-                foreach (PictureBox sprite in e.OldItems)
+                foreach (var path in e.OldItems.OfType<PictureBox>().SelectMany(ImagePaths))
                 {
-                    if (string.IsNullOrEmpty(sprite?.ImagePath)) continue;
-
                     lock (_lock)
                     {
-                        if (!_bitmapCache.TryGetValue(sprite.ImagePath, out var bitmap)) continue;
+                        if (!_bitmapCache.TryGetValue(path, out var bitmap)) continue;
                         bitmap.Dispose();
-                        _bitmapCache.Remove(sprite.ImagePath);
+                        _bitmapCache.Remove(path);
                     }
                 }
 
@@ -381,34 +377,44 @@ public sealed partial class GameCanvasView
             // Create a snapshot to avoid collection modified exceptions
             var spriteList = sprites.ToArray();
 
-            foreach (var sprite in spriteList)
+            foreach (var path in spriteList.SelectMany(ImagePaths))
             {
-                if (string.IsNullOrEmpty(sprite.ImagePath)) continue;
-
                 // Skip if already loaded
                 bool alreadyLoaded;
                 lock (_lock)
                 {
-                    alreadyLoaded = _bitmapCache.ContainsKey(sprite.ImagePath);
+                    alreadyLoaded = _bitmapCache.ContainsKey(path);
                 }
 
                 if (alreadyLoaded) continue;
 
-                var fullPath = Path.IsPathRooted(sprite.ImagePath)
-                    ? sprite.ImagePath
-                    : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, sprite.ImagePath);
+                var fullPath = Path.IsPathRooted(path)
+                    ? path
+                    : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, path);
 
                 var bitmap = await LoadBitmapAsync(sender, fullPath);
 
                 lock (_lock)
                 {
-                    _bitmapCache[sprite.ImagePath] = bitmap;
+                    _bitmapCache[path] = bitmap;
                 }
 
-                Debug.WriteLine($"[DEBUG_LOG] Loaded bitmap: {sprite.ImagePath}");
+                Debug.WriteLine($"[DEBUG_LOG] Loaded bitmap: {path}");
             }
         }
     }
+
+    // the images a sprite draws with: its picture and its mask
+    private static IEnumerable<string> ImagePaths(PictureBox? sprite)
+    {
+        if (sprite is null) yield break;
+        if (!string.IsNullOrEmpty(sprite.ImagePath)) yield return sprite.ImagePath;
+        if (!string.IsNullOrEmpty(sprite.MaskPath)) yield return sprite.MaskPath;
+    }
+
+    // the sprite's mask when it has one and it's loaded (call inside the lock)
+    private CanvasBitmap? MaskOf(PictureBox sprite) =>
+        !string.IsNullOrEmpty(sprite.MaskPath) && _bitmapCache.TryGetValue(sprite.MaskPath, out var mask) ? mask : null;
 
     // the file's own DPI unless ImageDpi is set
     private IAsyncOperation<CanvasBitmap> LoadBitmapAsync(ICanvasResourceCreator creator, string fullPath)
@@ -485,7 +491,7 @@ public sealed partial class GameCanvasView
 
                                 using var glowDs = accumulator.CreateDrawingSession();
                                 glowDs.Blend = CanvasBlend.Add;
-                                DrawSprite(glowDs, sender, glowBitmap, sprite, lightMap.Glow);
+                                DrawSprite(glowDs, sender, glowBitmap, sprite, MaskOf(sprite), lightMap.Glow);
                                 continue;
                             }
 
@@ -550,7 +556,7 @@ public sealed partial class GameCanvasView
                                 using (var fgDs = foreground.CreateDrawingSession())
                                 {
                                     fgDs.Clear(Colors.Transparent);
-                                    DrawSprite(fgDs, sender, bitmap, sprite);
+                                    DrawSprite(fgDs, sender, bitmap, sprite, MaskOf(sprite));
                                 }
 
                                 using var effect = new BlendEffect
@@ -574,7 +580,7 @@ public sealed partial class GameCanvasView
                             {
                                 // Standard rendering: draw straight onto the accumulated scene
                                 using var ds = accumulator.CreateDrawingSession();
-                                DrawSprite(ds, sender, bitmap, sprite);
+                                DrawSprite(ds, sender, bitmap, sprite, MaskOf(sprite));
                             }
                         }
 
@@ -712,6 +718,36 @@ public sealed partial class GameCanvasView
 
     // the light map: a picture filled with the ambient darkness, every light added into it, then the scene multiplied
     // by it. Lights saturate at white, so the most a light can do is show the scene as it is
+    // the picture cut by its mask: the mask's area is stretched over the picture, its brightness becomes the
+    // picture's alpha (white shows, black or transparent hides), and anything outside the mask image is hidden
+    private static ICanvasImage Masked(ICanvasResourceCreator sender, ICanvasImage image, CanvasBitmap mask, Rect? area,
+        Rect viewport, float dpi, List<IDisposable> disposables)
+    {
+        var whole = new Rect(0, 0, mask.Size.Width, mask.Size.Height);
+        var wanted = area ?? whole;
+        var shape = new CanvasRenderTarget(sender, (float) viewport.Width, (float) viewport.Height, dpi);
+        disposables.Add(shape);
+        using (var ds = shape.CreateDrawingSession())
+        {
+            ds.Clear(Colors.Transparent);
+            var source = wanted;
+            source.Intersect(whole);
+            if (!source.IsEmpty && source.Width > 0 && source.Height > 0 && wanted.Width > 0 && wanted.Height > 0)
+            {
+                var sx = viewport.Width / wanted.Width;
+                var sy = viewport.Height / wanted.Height;
+                var target = new Rect((source.X - wanted.X) * sx, (source.Y - wanted.Y) * sy, source.Width * sx, source.Height * sy);
+                ds.DrawImage(mask, target, source);
+            }
+        }
+
+        var alpha = new LuminanceToAlphaEffect { Source = shape };
+        disposables.Add(alpha);
+        var cut = new AlphaMaskEffect { Source = image, AlphaMask = alpha };
+        disposables.Add(cut);
+        return cut;
+    }
+
     private CanvasRenderTarget DrawLightMap(ICanvasResourceCreatorWithDpi sender, CanvasRenderTarget scene, LightMap lightMap,
         PictureBox[] sprites)
     {
@@ -723,7 +759,7 @@ public sealed partial class GameCanvasView
             foreach (var sprite in sprites)
             {
                 if (!sprite.IsLight || string.IsNullOrEmpty(sprite.ImagePath)) continue;
-                if (_bitmapCache.TryGetValue(sprite.ImagePath, out var bitmap)) DrawSprite(ds, sender, bitmap, sprite);
+                if (_bitmapCache.TryGetValue(sprite.ImagePath, out var bitmap)) DrawSprite(ds, sender, bitmap, sprite, MaskOf(sprite));
             }
         }
 
@@ -740,7 +776,7 @@ public sealed partial class GameCanvasView
 
     // opacity scales the sprite's own opacity (a light's glow is drawn at a share of it)
     private static void DrawSprite(CanvasDrawingSession session, ICanvasResourceCreator sender, CanvasBitmap bitmap,
-        PictureBox sprite, float opacity = 1.0f)
+        PictureBox sprite, CanvasBitmap? mask, float opacity = 1.0f)
     {
         var viewport = sprite.Viewport ?? new Rect(0, 0, bitmap.Size.Width, bitmap.Size.Height);
         var disposables = new List<IDisposable>();
@@ -757,6 +793,12 @@ public sealed partial class GameCanvasView
             }
 
             ICanvasImage image = cropped;
+
+            // Mask: cut away what the mask hides, before anything moves the pixels
+            if (mask is not null)
+            {
+                image = Masked(sender, image, mask, sprite.MaskViewport, viewport, bitmap.Dpi, disposables);
+            }
 
             // Color adjustments (neutral values are 0, matching the AnimationEffect defaults)
             if (sprite.Hue != 0.0f)

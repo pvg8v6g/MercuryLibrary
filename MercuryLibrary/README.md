@@ -9,13 +9,13 @@ update loops within a modern Windows application using MVVM patterns.
 
 ### Version
 
-Current version: `1.0.30`
+Current version: `1.0.31`
 
 ### Features
 
 - **GameCanvasView**: A high-performance canvas control for WinUI 3 powered by Win2D, designed for real-time rendering and game-like applications.
 - **UpdateCallback**: A bindable property to hook into the game update loop from your ViewModel, allowing for clean MVVM-compliant logic.
-- **PictureBox**: A sprite-like component for `GameCanvasView` supporting positioning (X, Y, Z), viewport clipping, blend modes, image effects (scale, rotation, hue, saturation, contrast, brightness, opacity) and a color tint.
+- **PictureBox**: A sprite-like component for `GameCanvasView` supporting positioning (X, Y, Z), viewport clipping, blend modes, image effects (scale, rotation, hue, saturation, contrast, brightness, opacity), a color tint and a mask.
 - **High Performance**: Leverages Win2D's hardware acceleration for smooth graphics.
 - **WinUI 3 Ready**: Built on the latest Windows App SDK.
 - **New String Is Null or Empty Extension**
@@ -48,9 +48,14 @@ Current version: `1.0.30`
  - **Smoke (v1.0.27)**: `Smoke` draws a cloud of smoke from code out of soft, noisy puffs: a burst that rolls out, hangs thick and drifts apart (a smoke bomb or a puff of dust), or a plume that keeps rising and leaning with the wind (a campfire or chimney). It's worked out from its age, so it can be scrubbed to any moment.
  - **Light map (v1.0.29)**: `LightMap` darkens everything before it in `Sprites` by an `Ambient` colour (night, a cave), and every `PictureBox` with `IsLight` set pushes that darkness back. A lamp at full strength shows the scene as it looks by day, tinted by its colour, and never brighter, so lamps can light a wide area without washing out the map. `Glow` adds a share of each light over the scene so flames still look hot.
  - **Fog (v1.0.30)**: `Fog` draws drifting fog or mist from code over the canvas or an area of it. Two layers of soft noise drift with the wind at different sizes and speeds so it keeps changing shape, `Patchiness` breaks it into banks with clear air between, an area's edges fade out, and it stays put in the world when the view scrolls. Put it before a `LightMap` and lamps light it at night.
+ - **Masks (v1.0.31)**: a `PictureBox` can be cut by a greyscale mask image (`MaskPath`): white shows the picture, black or transparent hides it and grey shows it partly. `MaskViewport` picks the part of the mask laid over the picture, so one big mask can cut many tiles. It lets a repeating animated picture show only where it belongs, such as foam along one shore or light ripples in the shallows.
 
 ### Changes
 
+- 1.0.31
+  - Added `PictureBox.MaskPath` and `PictureBox.MaskViewport`. The mask's brightness becomes the picture's alpha. It's applied to the cropped frame before colour effects, tint, scale and rotation, so it lines up with the picture's own pixels and moves with it.
+  - `MaskViewport` is in the mask's own size and is stretched over the picture's viewport; any part of it outside the mask image is hidden. With no `MaskViewport` the whole mask is stretched over the picture.
+  - Masks load and unload with their sprites through the same bitmap cache as `ImagePath`, so many sprites can share one mask. It works with every blend mode, and with lights.
 - 1.0.30
   - Added `Fog`, a `PictureBox` that draws fog instead of a picture, over everything before it in `Sprites`. It covers `X`, `Y`, `Width`, `Height` (the whole canvas when they are `0`), and an area's edges fade out over `Feather` pixels. `Color`, `Density` (`0` to `1`), `Scale` (how big the wisps are, in pixels), `WindX` and `WindY` (pixels a second), `Patchiness` (`0` is an even blanket, `1` is banks with clear air between) and `Intensity` (for fading it in and out). It moves by itself with the canvas clock; set `ScrollX` and `ScrollY` to the camera's position so it stays put in the world.
   - The noise it's made from is one 256-pixel picture that tiles, made once per device, so nothing needs to be loaded and a big fog costs no more than a small one.
@@ -255,6 +260,24 @@ sprite.TintStrength = 1.0f;
 ```
 
 To fade a tint in or out, change `TintStrength` a little every update (for example from `0` to `1` over 30 updates). Set it back to `0` to remove the tint.
+
+#### Masks
+
+Cut a picture with a greyscale image: white shows it, black or transparent hides it. Here a 1008x1008 foam animation is tiled in 504-pixel pieces, and each piece takes its own part of one map-sized mask:
+
+```csharp
+var foam = new PictureBox
+{
+    ImagePath = "Graphics/Foam_0.png",
+    X = 504, Y = 0,
+    Viewport = new Rect(0, 0, 504, 504),
+    BlendMode = BlendMode.LinearDodge,
+    MaskPath = "Graphics/Masks/map7_Foam.png",
+    MaskViewport = new Rect(504, 0, 504, 504)
+};
+```
+
+Leave `MaskViewport` empty to stretch the whole mask over the picture. Set `MaskPath` back to `null` to remove the mask.
 
 #### Distortions
 

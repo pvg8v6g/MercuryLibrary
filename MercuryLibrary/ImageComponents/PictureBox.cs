@@ -113,6 +113,22 @@ public class PictureBox : PropertyChangedUpdater
         set => SetField(ref field, value);
     }
 
+    // a greyscale image that cuts the picture: white shows it, black or transparent hides it, grey half shows it.
+    // Lets one picture show only in part of the map (foam along a shore, ripples in the shallows)
+    public string? MaskPath
+    {
+        get;
+        set => SetField(ref field, value);
+    }
+
+    // the part of the mask laid over the picture's viewport, in the mask's own size (it's stretched to fit).
+    // Parts outside the mask image are hidden. With no area the whole mask is stretched over the picture
+    public Rect? MaskViewport
+    {
+        get;
+        set => SetField(ref field, value);
+    }
+
     // a light (a lamp's glow): with a LightMap in the sprites it pushes back the light map's darkness, and only its
     // glow is drawn where it is in the list. With none it's drawn like any picture
     public bool IsLight
