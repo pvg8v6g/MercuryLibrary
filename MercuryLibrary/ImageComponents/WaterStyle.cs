@@ -10,9 +10,9 @@ namespace MercuryLibrary.ImageComponents;
 ///   the floor, tinted (Tint), brighter in the clear shallows (ShoreBrightness, fading out by ShoreReach),
 ///   then a band with more contrast and its own tint (BandStart to BandEnd, BandContrast, BandTint),
 ///   then falling away into DeepColor (DeepStart to DeepEnd), with Murk hiding the floor even in the shallows,
-///   with ripples of light on the floor of the shallows (RippleColor), soft lines of light lapping in toward the
-///   waterline (FoamColor), and the surface's own light added on top (SurfaceColor, glints in GlintColor).
-/// Ripples and foam are optional: switch them off on the water (ShowRipples, ShowFoam) or set their strength to 0.
+///   with shoreline ripples of light on the floor of the shallows (RippleColor) and the surface's own light added on top
+///   (SurfaceColor, glints in GlintColor).
+/// The shoreline ripples are optional: switch them off on the water (ShowRipples) or set RippleStrength to 0.
 /// </summary>
 public sealed record WaterStyle
 {
@@ -50,7 +50,6 @@ public sealed record WaterStyle
         SurfaceColor = new Vector3(0.005f, 0.01f, 0.03f),
         GlintColor = new Vector3(0.10f, 0.14f, 0.20f),
         RippleStrength = 0.4f,
-        FoamStrength = 0.5f,
         WetDarkness = 0.25f
     };
 
@@ -68,9 +67,7 @@ public sealed record WaterStyle
         SurfaceColor = new Vector3(0.02f, 0.02f, 0.005f),
         GlintColor = new Vector3(0.12f, 0.13f, 0.08f),
         RippleStrength = 0.0f,
-        Wobble = 1.5f,
-        FoamColor = new Vector3(0.36f, 0.36f, 0.27f),
-        FoamStrength = 0.5f
+        Wobble = 1.5f
     };
 
     // the Dam: cold grey water behind stone, deep and heavy
@@ -139,19 +136,14 @@ public sealed record WaterStyle
     public float GlintSize { get; init; } = 4.0f;
     public float GlintStretch { get; init; } = 2.2f;
 
-    // the web of light on the floor of the shallows (added light, like the old Ripples frames), and how strong it is
+    // the shoreline ripples: a web of light on the floor of the shallows along the shore (added light, like the old
+    // Ripples frames), and how strong it is
     public Vector3 RippleColor { get; init; } = new(0.074f, 0.156f, 0.14f);
     public float RippleStrength { get; init; } = 1.0f;
 
     // the swell: how big one wave is and how far (map pixels) it bends the floor
     public float WaveSize { get; init; } = 44.0f;
     public float Wobble { get; init; } = 2.5f;
-
-    // the lines of light lapping in toward the waterline (added light), how strong they are and how far out over the
-    // water they reach, in map pixels. Only ever on the water
-    public Vector3 FoamColor { get; init; } = new(0.595f, 0.634f, 0.647f);
-    public float FoamStrength { get; init; } = 0.45f;
-    public float FoamWidth { get; init; } = 2.5f;
 
     // the speed (map pixels a second) water runs choppy at
     public float RapidsSpeed { get; init; } = 70.0f;

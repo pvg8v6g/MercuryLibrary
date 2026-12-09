@@ -85,15 +85,6 @@ public class WaterViewModel : PropertyChangedUpdater
         }
     } = true;
 
-    public bool ShowFoam
-    {
-        get;
-        set
-        {
-            if (SetField(ref field, value)) _water.ShowFoam = value;
-        }
-    } = true;
-
     public RelayCommand DrainCommand => new(() => MoveLevel(EmptyLevel));
 
     public RelayCommand FillCommand => new(() => MoveLevel(FullLevel));

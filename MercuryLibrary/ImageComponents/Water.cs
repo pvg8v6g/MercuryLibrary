@@ -28,9 +28,9 @@ public sealed record WaterRegion(Rect Bounds, float Floor, float Bank, Vector2 F
 /// deep as the difference, so raising or lowering Level fills or drains it, and changing Level a little every update
 /// lets the player watch the water go down. Ground the water has just left stays wet and dries over a few seconds.
 /// The look comes from Style: the floor shows through tinted, brighter in the shallows and darker in the deep, bent by
-/// the swell, with ripples of light on the floor of the shallows and soft lines of light lapping in toward the waterline
-/// (the foam); rivers carry their glints downstream. Ripples and foam are both optional (ShowRipples, ShowFoam), stay on
-/// the water and place themselves from its depth, so they follow the shallows and the waterline as the level changes.
+/// the swell, with optional shoreline ripples (ShowRipples) on the floor of the shallows; rivers carry their glints
+/// downstream. The ripples stay on the water and place themselves from its depth, so they follow the shore as the level
+/// changes.
 ///
 /// X and Y are the top left corner on the canvas, Width and Height the size in map pixels, ScaleX and ScaleY how big a
 /// map pixel is on the canvas. The pattern is fixed to the map, so move X and Y with the camera like the map's pictures.
@@ -126,15 +126,8 @@ public class Water : PictureBox
         set => SetField(ref field, value);
     } = WaterStyle.Sea;
 
-    // the ripples of light on the floor of the shallows
+    // the shoreline ripples: light on the floor of the shallows along the shore
     public bool ShowRipples
-    {
-        get;
-        set => SetField(ref field, value);
-    } = true;
-
-    // the soft lines of light lapping in toward the waterline
-    public bool ShowFoam
     {
         get;
         set => SetField(ref field, value);
@@ -189,7 +182,7 @@ public class Water : PictureBox
             effect.Source1 = border;
             effect.Source1Mapping = SamplerCoordinateMapping.Offset;
             effect.Source1Interpolation = CanvasImageInterpolation.Linear;
-            // the wobble pulls the floor this far, and the shore ripples measure the shore's slope 8 map pixels each way
+            // the wobble pulls the floor this far, and the shallows measure the shore's slope 8 map pixels each way
             effect.MaxSamplerOffset = (int) MathF.Ceiling(Math.Max(style.Wobble * 1.5f * 1.42f, 8.0f) * pixelScale) + 2;
             // the field's edge stretched outward too: the shore is measured a few pixels to each side, and past the screen's
             // edge it has to read the nearest pixel, not emptiness
@@ -255,9 +248,6 @@ public class Water : PictureBox
         p["RippleStrength"] = ShowRipples ? style.RippleStrength : 0.0f;
         p["WaveSize"] = style.WaveSize;
         p["Wobble"] = style.Wobble;
-        p["FoamColor"] = style.FoamColor;
-        p["FoamStrength"] = ShowFoam ? style.FoamStrength : 0.0f;
-        p["FoamWidth"] = style.FoamWidth;
         p["ShallowWidth"] = style.ShallowWidth;
         p["RapidsSpeed"] = style.RapidsSpeed;
         p["WetDarkness"] = style.WetDarkness;

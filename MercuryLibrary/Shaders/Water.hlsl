@@ -5,8 +5,8 @@
 // Input 1 is the water's field laid over the scene: red and green are the flow (0.5 is still), blue is the height of
 // the bed. Where the water level is above the bed there's water, as deep as the difference.
 //
-// Besides the water itself it draws two optional touches: ripples of light on the floor of the shallows, and soft lines
-// of light lapping in toward the waterline (the shore ripples, called foam in the settings). Both stay on the water.
+// Besides the water itself it draws optional shoreline ripples: a web of light on the floor of the shallows along the
+// shore, fading out into the water. They stay on the water.
 
 #define D2D_INPUT_COUNT 2
 #define D2D_INPUT0_COMPLEX
@@ -50,9 +50,6 @@ float3 RippleColor;
 float RippleStrength;
 float WaveSize;
 float Wobble;
-float3 FoamColor;
-float FoamStrength;
-float FoamWidth;
 float ShallowWidth;
 float RapidsSpeed;
 float WetDarkness;
@@ -234,21 +231,11 @@ D2D_PS_ENTRY(main)
     float deep = smoothstep(DeepStart, DeepEnd, d);
     col = lerp(col, DeepColor, saturate(Murk + (1.0 - Murk) * deep));
 
-    // ripples of light on the floor of the shallows, bent with the floor, gone before the drop
+    // shoreline ripples: light on the floor of the shallows, bent with the floor, fading out into the water
     if (RippleStrength > 0.0)
     {
         float shallows = (1.0 - smoothstep(0.35, 0.8, d)) * rippleReach;
         col += RippleColor * ripples(p + bend / PixelScale) * shallows * RippleStrength;
-    }
-
-    // soft lines of light lapping in toward the waterline, faded in at the waterline itself and thinning out over the water
-    if (FoamStrength > 0.0)
-    {
-        float fade = saturate(1.0 - fromShore / FoamWidth);
-        float x = fromShore + (noise(p / 8.0 + Time * 0.2) - 0.5) * 0.5;
-        float lines = pow(0.5 + 0.5 * cos(x * 6.2831853 / 1.6 + Time * 2.2), 6.0);
-        float broken = 0.4 + 0.6 * smoothstep(0.25, 0.75, noise(p / 10.0 + float2(Time * 0.3, 0.0)));
-        col += FoamColor * lines * broken * smoothstep(0.0, 0.4, fromShore) * fade * fade * FoamStrength;
     }
 
     // the surface's own light, laid on like the old Linear Dodge frames
