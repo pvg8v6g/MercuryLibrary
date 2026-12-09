@@ -32,6 +32,10 @@ public sealed record WaterRegion(Rect Bounds, float Floor, float Bank, Vector2 F
 /// downstream. The ripples stay on the water and place themselves from its depth, so they follow the shore as the level
 /// changes.
 ///
+/// Splash adds rings spreading out from a point on the water (a footstep, something dropped in); bigger splashes also
+/// throw up drops, drawn by <see cref="Spray"/>: put that in the Sprites too, over the characters. DepthAt says how deep
+/// the water is at a point, so a game can tell who is standing in it.
+///
 /// X and Y are the top left corner on the canvas, Width and Height the size in map pixels, ScaleX and ScaleY how big a
 /// map pixel is on the canvas. The pattern is fixed to the map, so move X and Y with the camera like the map's pictures.
 /// </summary>
@@ -44,6 +48,12 @@ public class Water : PictureBox
 
     private const string ShaderResource = "MercuryLibrary.Shaders.Water.bin";
 
+    // the shader draws this many splashes at once, a new one replaces the oldest
+    private const int SplashSlots = 8;
+
+    // a splash at least this big throws up drops
+    private const float DropSize = 0.7f;
+
     #endregion
 
     #region Fields
@@ -55,6 +65,13 @@ public class Water : PictureBox
     private CanvasBitmap? _field;
     private CanvasDevice? _fieldDevice;
     private bool _fieldDirty = true;
+    private bool _bitmapDirty = true;
+    private Half[] _fieldValues = [];
+    private float[] _bed = [];
+    private float[] _flowX = [];
+    private float[] _flowY = [];
+    private readonly List<SplashState> _splashes = [];
+    private readonly Random _random = new();
     private int _fieldTexelsX;
     private int _fieldTexelsY;
     private float _bedMin;
@@ -133,12 +150,45 @@ public class Water : PictureBox
         set => SetField(ref field, value);
     } = true;
 
+    // the drops big splashes throw up. Put it in the Sprites over the characters, so drops landing on the bank show
+    public WaterSpray Spray => field ??= new WaterSpray(this);
+
     #endregion
 
     #region Methods
 
     // all the ground dry at once, for a map just loaded or a level set without the player watching
     public void DryOut() => _wetLevel = float.NaN;
+
+    // how deep the water is at a point (map pixels), in the regions' units. 0 or less is dry
+    public float DepthAt(float x, float y)
+    {
+        lock (_lock)
+        {
+            BuildIfDirty();
+            return _bed.Length == 0 ? 0 : Level - Sample(_bed, x, y);
+        }
+    }
+
+    /// <summary>
+    /// Rings spreading out from a point on the water (map pixels). Size 0.3 is a footstep, 1 something dropped in, 2 a
+    /// boulder; from 0.7 up it throws up drops too. Nothing happens where it's dry, and it returns whether it splashed.
+    /// </summary>
+    public bool Splash(float x, float y, float size = 1.0f)
+    {
+        if (size <= 0 || DepthAt(x, y) <= 0) return false;
+
+        lock (_lock)
+        {
+            if (_splashes.Count >= SplashSlots) _splashes.RemoveAt(0);
+            // the rings drift with the current, a river carries them downstream
+            var splash = new SplashState(x, y, size, new Vector2(Sample(_flowX, x, y), Sample(_flowY, x, y)) * 0.8f);
+            if (size >= DropSize) AddDrops(splash);
+            _splashes.Add(splash);
+        }
+
+        return true;
+    }
 
     #endregion
 
@@ -150,6 +200,7 @@ public class Water : PictureBox
         lock (_lock)
         {
             UpdateWet(seconds);
+            UpdateSplashes(seconds);
             if (_regions.Count == 0 || Width <= 0 || Height <= 0 || ScaleX <= 0 || ScaleY <= 0) return;
 
             var screen = new Rect(0, 0, scene.Size.Width, scene.Size.Height);
@@ -182,8 +233,8 @@ public class Water : PictureBox
             effect.Source1 = border;
             effect.Source1Mapping = SamplerCoordinateMapping.Offset;
             effect.Source1Interpolation = CanvasImageInterpolation.Linear;
-            // the wobble pulls the floor this far, and the shallows measure the shore's slope 8 map pixels each way
-            effect.MaxSamplerOffset = (int) MathF.Ceiling(Math.Max(style.Wobble * 1.5f * 1.42f, 8.0f) * pixelScale) + 2;
+            // the wobble (a tilt of at most 2.5) pulls the floor this far, and the shallows measure the shore's slope 8 map pixels each way
+            effect.MaxSamplerOffset = (int) MathF.Ceiling(Math.Max(style.Wobble * 2.5f * 1.42f, 8.0f) * pixelScale) + 2;
             // the field's edge stretched outward too: the shore is measured a few pixels to each side, and past the screen's
             // edge it has to read the nearest pixel, not emptiness
             using var fieldBorder = new BorderEffect { Source = fieldTarget, ExtendX = CanvasEdgeBehavior.Clamp, ExtendY = CanvasEdgeBehavior.Clamp };
@@ -252,6 +303,75 @@ public class Water : PictureBox
         p["RapidsSpeed"] = style.RapidsSpeed;
         p["WetDarkness"] = style.WetDarkness;
         p["EdgeSoftness"] = style.EdgeSoftness;
+
+        // empty slots are given an age below zero, which the shader skips
+        for (var i = 0; i < SplashSlots; i++)
+        {
+            var splash = i < _splashes.Count ? _splashes[i] : null;
+            p[$"Splash{i}"] = splash is null
+                ? new Vector4(0, 0, -1, 0)
+                : RingSlot(splash, (float) (seconds - splash.Start));
+        }
+    }
+
+    private static Vector4 RingSlot(SplashState splash, float age)
+    {
+        var centre = new Vector2(splash.X, splash.Y) + (splash.Drift * age);
+        return new Vector4(centre.X, centre.Y, age, splash.Size);
+    }
+
+    // a new splash starts on the canvas' clock the first time it's drawn, and goes once its rings and drops are done
+    private void UpdateSplashes(double seconds)
+    {
+        foreach (var splash in _splashes)
+        {
+            if (double.IsNaN(splash.Start)) splash.Start = seconds;
+        }
+
+        _splashes.RemoveAll(x => seconds - x.Start > Math.Max(x.Life, x.DropLife));
+    }
+
+    // drops thrown up and out, falling back under gravity
+    private void AddDrops(SplashState splash)
+    {
+        var count = (int) Math.Min(26, 8 + (10 * splash.Size));
+        var power = MathF.Sqrt(splash.Size);
+        for (var i = 0; i < count; i++)
+        {
+            var angle = (float) (_random.NextDouble() * Math.PI * 2);
+            var outward = (18.0f + (36.0f * (float) _random.NextDouble())) * power;
+            var up = (95.0f + (75.0f * (float) _random.NextDouble())) * power;
+            var radius = (1.3f + (1.2f * (float) _random.NextDouble())) * Math.Min(1.6f, 0.8f + (0.3f * splash.Size));
+            splash.Drops.Add(new SplashDrop(MathF.Cos(angle) * outward, MathF.Sin(angle) * outward, up, radius));
+            splash.DropLife = Math.Max(splash.DropLife, 2 * up / SplashDrop.Gravity);
+        }
+    }
+
+    // the drops in the air now, in canvas pixels, with how faded they are. Called by the spray while drawing
+    internal List<(Vector2 Position, float Radius, float Alpha)> Drops(double seconds)
+    {
+        var drops = new List<(Vector2, float, float)>();
+        lock (_lock)
+        {
+            foreach (var splash in _splashes)
+            {
+                if (double.IsNaN(splash.Start)) continue;
+                var t = (float) (seconds - splash.Start);
+                foreach (var drop in splash.Drops)
+                {
+                    var height = (drop.Up * t) - (0.5f * SplashDrop.Gravity * t * t);
+                    if (t < 0 || height < 0) continue;
+
+                    // seen from above at an angle: moving towards or away from the viewer shows as half as far
+                    var x = splash.X + (drop.Out.X * t);
+                    var y = splash.Y + (drop.Out.Y * t * 0.5f) - height;
+                    var alpha = Math.Clamp(1.2f - (t / (2 * drop.Up / SplashDrop.Gravity)), 0, 1);
+                    drops.Add((new Vector2(X + (x * ScaleX), Y + (y * ScaleY)), drop.Radius * ScaleX, alpha));
+                }
+            }
+        }
+
+        return drops;
     }
 
     // the wet line follows the level up at once and falls after it slowly
@@ -280,26 +400,42 @@ public class Water : PictureBox
     // the regions turned into a small picture of flow and floor heights, made again when they change
     private CanvasBitmap? Field(CanvasDevice device)
     {
-        if (!_fieldDirty && _field is not null && ReferenceEquals(_fieldDevice, device)) return _field;
+        BuildIfDirty();
+        if (!_bitmapDirty && _field is not null && ReferenceEquals(_fieldDevice, device)) return _field;
 
         _field?.Dispose();
         _field = null;
-        var (pixels, columns, rows) = BuildField();
-        if (columns == 0) return null;
+        if (_fieldValues.Length == 0) return null;
 
-        _field = CanvasBitmap.CreateFromBytes(device, pixels, columns, rows, DirectXPixelFormat.R16G16B16A16Float, 96, CanvasAlphaMode.Premultiplied);
+        var pixels = MemoryMarshal.AsBytes(_fieldValues.AsSpan()).ToArray();
+        _field = CanvasBitmap.CreateFromBytes(device, pixels, _fieldTexelsX, _fieldTexelsY, DirectXPixelFormat.R16G16B16A16Float, 96, CanvasAlphaMode.Premultiplied);
         _fieldDevice = device;
-        _fieldDirty = false;
+        _bitmapDirty = false;
         return _field;
     }
 
-    private (byte[] Pixels, int Columns, int Rows) BuildField()
+    // the field's numbers are worked out once the regions or size change, before the picture is made from them (the
+    // game asks for depths before anything is drawn)
+    private void BuildIfDirty()
+    {
+        if (!_fieldDirty) return;
+
+        _fieldDirty = false;
+        _bitmapDirty = true;
+        BuildField();
+    }
+
+    private void BuildField()
     {
         var columns = (int) Math.Ceiling(Width / TexelSize);
         var rows = (int) Math.Ceiling(Height / TexelSize);
         _fieldTexelsX = columns;
         _fieldTexelsY = rows;
-        if (columns <= 0 || rows <= 0 || _regions.Count == 0) return ([], 0, 0);
+        _fieldValues = [];
+        _bed = [];
+        _flowX = [];
+        _flowY = [];
+        if (columns <= 0 || rows <= 0 || _regions.Count == 0) return;
 
         var count = columns * rows;
 
@@ -379,7 +515,10 @@ public class Water : PictureBox
             values[(i * 4) + 3] = (Half) 1.0f;
         }
 
-        return (MemoryMarshal.AsBytes(values.AsSpan()).ToArray(), columns, rows);
+        _fieldValues = values;
+        _bed = bed;
+        _flowX = flowX;
+        _flowY = flowY;
     }
 
     // texels to the nearest dry texel (a two pass chamfer distance, close enough to round)
@@ -481,10 +620,63 @@ public class Water : PictureBox
         }
     }
 
+    // a field value at a point (map pixels), between the four nearest texels so it changes smoothly
+    private float Sample(float[] values, float x, float y)
+    {
+        if (values.Length == 0) return 0;
+
+        var fx = Math.Clamp((x / TexelSize) - 0.5f, 0, _fieldTexelsX - 1);
+        var fy = Math.Clamp((y / TexelSize) - 0.5f, 0, _fieldTexelsY - 1);
+        var x0 = (int) fx;
+        var y0 = (int) fy;
+        var x1 = Math.Min(x0 + 1, _fieldTexelsX - 1);
+        var y1 = Math.Min(y0 + 1, _fieldTexelsY - 1);
+        var tx = fx - x0;
+        var ty = fy - y0;
+        var top = Lerp(values[(y0 * _fieldTexelsX) + x0], values[(y0 * _fieldTexelsX) + x1], tx);
+        var bottom = Lerp(values[(y1 * _fieldTexelsX) + x0], values[(y1 * _fieldTexelsX) + x1], tx);
+        return Lerp(top, bottom, ty);
+    }
+
+    private static float Lerp(float a, float b, float t) => a + ((b - a) * t);
+
     private static float Smooth(float t)
     {
         t = Math.Clamp(t, 0, 1);
         return t * t * (3 - (2 * t));
+    }
+
+    #endregion
+
+    #region Types
+
+    // one splash: where, how big, when it started on the canvas' clock (NaN until it's first drawn) and its drops
+    private sealed class SplashState(float x, float y, float size, Vector2 drift)
+    {
+        public Vector2 Drift => drift;
+
+        public float X => x;
+
+        public float Y => y;
+
+        public float Size => size;
+
+        public double Start { get; set; } = double.NaN;
+
+        // seconds its rings last (the shader's ring life)
+        public float Life => 1.1f + (0.7f * size);
+
+        public float DropLife { get; set; }
+
+        public List<SplashDrop> Drops { get; } = [];
+    }
+
+    // a drop thrown out of a splash: how fast it goes out across the map and up, map pixels a second
+    private sealed record SplashDrop(float OutX, float OutY, float Up, float Radius)
+    {
+        public const float Gravity = 330.0f;
+
+        public Vector2 Out => new(OutX, OutY);
     }
 
     #endregion

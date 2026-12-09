@@ -32,7 +32,9 @@ public class WaterViewModel : PropertyChangedUpdater
     };
 
     private readonly PictureBox _ground = new() { ImagePath = "Graphics/water_ground.png" };
+    private readonly PictureBox _wader = new() { ImagePath = "Graphics/water_wader.png" };
     private DispatcherTimer? _timer;
+    private DispatcherTimer? _wadeTimer;
 
     public ObservableCollection<PictureBox> Sprites { get; } = [];
 
@@ -85,6 +87,27 @@ public class WaterViewModel : PropertyChangedUpdater
         }
     } = true;
 
+    // how big a click's splash is: 0.3 a footstep, 1 a stone dropped in, 2 a boulder
+    public double SplashSize
+    {
+        get;
+        set => SetField(ref field, value);
+    } = 1;
+
+    public bool IsWading
+    {
+        get;
+        set
+        {
+            if (!SetField(ref field, value)) return;
+            if (value) StartWading();
+            else StopWading();
+        }
+    }
+
+    // a stone dropped somewhere in the lake, as big as the splash size
+    public RelayCommand DropStoneCommand => new(() => _water.Splash(560 + Random.Shared.Next(260), 520 + Random.Shared.Next(110), (float) SplashSize));
+
     public RelayCommand DrainCommand => new(() => MoveLevel(EmptyLevel));
 
     public RelayCommand FillCommand => new(() => MoveLevel(FullLevel));
@@ -96,6 +119,45 @@ public class WaterViewModel : PropertyChangedUpdater
         Sprites.Add(new PictureBox { ImagePath = "Graphics/water_floor.png" });
         Sprites.Add(_water);
         Sprites.Add(_ground);
+        Sprites.Add(_water.Spray);
+    }
+
+    // the canvas is the map at full size, so where it was clicked is where it splashes
+    public void SplashAt(double x, double y) => _water.Splash((float) x, (float) y, (float) SplashSize);
+
+    // someone wades back and forth across the river, splashing with each step while their feet are in the water
+    private void StartWading()
+    {
+        Sprites.Insert(Sprites.IndexOf(_water.Spray), _wader);
+        var started = DateTime.Now;
+        var lastStep = 0.0;
+        _wadeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16.67) };
+        _wadeTimer.Tick += (_, _) =>
+        {
+            // 45 pixels a second from the north bank to the south and back
+            const double top = 95;
+            const double bottom = 330;
+            var travelled = (DateTime.Now - started).TotalSeconds * 45;
+            var leg = travelled % ((bottom - top) * 2);
+            var y = top + (leg < bottom - top ? leg : ((bottom - top) * 2) - leg);
+            const double x = 300;
+            _wader.X = (int) (x - 8);
+            _wader.Y = (int) (y - 24);
+
+            // a step every 16 pixels, a little bigger the deeper it is
+            if (travelled - lastStep < 16) return;
+            lastStep = travelled;
+            var depth = _water.DepthAt((float) x, (float) y);
+            if (depth > 0.02f) _water.Splash((float) x, (float) y, 0.25f + Math.Min(0.25f, depth * 0.4f));
+        };
+        _wadeTimer.Start();
+    }
+
+    private void StopWading()
+    {
+        _wadeTimer?.Stop();
+        _wadeTimer = null;
+        Sprites.Remove(_wader);
     }
 
     // eases the level to the target over the chosen seconds, so you can watch it drain or fill

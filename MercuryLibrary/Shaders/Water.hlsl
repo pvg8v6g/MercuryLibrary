@@ -7,6 +7,9 @@
 //
 // Besides the water itself it draws optional shoreline ripples: a web of light on the floor of the shallows along the
 // shore, fading out into the water. They stay on the water.
+//
+// Splashes are rings spreading out from where something stepped or fell in: up to 8 at once, each (x, y) in map pixels,
+// its age in seconds (below 0 or past its life it's off) and its size (0.3 a footstep, 1 something dropped in).
 
 #define D2D_INPUT_COUNT 2
 #define D2D_INPUT0_COMPLEX
@@ -54,6 +57,16 @@ float ShallowWidth;
 float RapidsSpeed;
 float WetDarkness;
 float EdgeSoftness;
+
+// the splashes (x, y, age, size)
+float4 Splash0;
+float4 Splash1;
+float4 Splash2;
+float4 Splash3;
+float4 Splash4;
+float4 Splash5;
+float4 Splash6;
+float4 Splash7;
 
 float hash(float2 p)
 {
@@ -136,6 +149,48 @@ float ripples(float2 p)
     return pow(exp(-edge / 3.2) + exp(-edge / 10.0) * 0.3, 1.3);
 }
 
+// the rings of one splash: how they tilt the surface (x, y) and how they shade it (z: above 0 the side facing the light,
+// below 0 the side turned away). They spread fast and slow down, a couple of crests behind the leading one, uneven and
+// broken along their length, and fade as they go. They show by bending the floor and shading it, not as lines of light
+float3 ring(float2 p, float4 s)
+{
+    float size = s.w;
+    float life = 1.1 + 0.7 * size;
+    float age = s.z;
+    if (age < 0.0 || age > life || size <= 0.0) return float3(0, 0, 0);
+
+    float2 dv = p - s.xy;
+    float seed = hash(floor(s.xy));
+
+    // the ring wanders in and out a little, and the crests come and go along it
+    float r = length(dv) + (noise(p / 7.0 + seed * 50.0) - 0.5) * (2.0 + 2.0 * size);
+    float reach = 18.0 + 46.0 * size;
+    float front = 1.5 + reach * (1.0 - exp(-age * 2.4));
+    float wavelength = 5.0 + 2.5 * size;
+    float x = r - front;
+    float spread = x < 0.0 ? wavelength * 1.3 : wavelength * 0.5;
+    float envelope = exp(-(x * x) / (2.0 * spread * spread));
+    float fade = 1.0 - age / life;
+    fade *= fade;
+    float broken = 0.35 + 0.65 * noise(p / 9.0 + seed * 90.0 + age * 0.7);
+    float k = 6.2831853 / wavelength;
+    float strength = (0.8 + 0.5 * size) * fade * envelope * broken;
+
+    float2 dir = dv / max(length(dv), 0.001);
+    float tilt = cos(k * x) * strength;
+
+    float3 result;
+    result.xy = dir * tilt;
+    result.z = dot(dir, float2(-0.6, -0.8)) * tilt * -1.0;
+
+    // something dropped in churns the water briefly where it went in, broken up rather than a clean circle
+    float crown = saturate(size - 0.6) * exp(-age * 6.0);
+    float crownRadius = 2.0 + 3.0 * size + 22.0 * age;
+    float churn = noise(p / 3.0 + seed * 20.0 + age * 4.0);
+    result.z += crown * exp(-pow((r - crownRadius) / (2.0 + 2.0 * size), 2.0)) * smoothstep(0.35, 0.8, churn);
+    return result;
+}
+
 struct Surface
 {
     float2 slope;
@@ -197,6 +252,11 @@ D2D_PS_ENTRY(main)
     float rapids = smoothstep(RapidsSpeed * 0.6, RapidsSpeed * 1.5, speed);
     slope *= 1.0 + 1.5 * rapids;
 
+    // splashes: their rings tilt the surface like the swell does, so they bend the floor and catch the light
+    float3 rings = ring(p, Splash0) + ring(p, Splash1) + ring(p, Splash2) + ring(p, Splash3) +
+                   ring(p, Splash4) + ring(p, Splash5) + ring(p, Splash6) + ring(p, Splash7);
+    slope = clamp(slope + rings.xy * 1.8, -2.5, 2.5);
+
     float cover = smoothstep(0.0, EdgeSoftness, depth);
     float d = depth / max(DeepDepth, 0.001);
 
@@ -241,6 +301,10 @@ D2D_PS_ENTRY(main)
     // the surface's own light, laid on like the old Linear Dodge frames
     float sheen = saturate(dot(slope, float2(-0.6, -0.8)));
     col += SurfaceColor + GlintColor * saturate(glint + sheen * 0.15);
+    // splash rings: the floor under them lighter and darker as they tilt, and the side facing the sky catching its colour
+    float shade = clamp(rings.z, -1.0, 1.0);
+    col *= 1.0 + shade * 0.5;
+    col += GlintColor * 0.75 * clamp(shade, -0.3, 1.0);
 
     return float4(lerp(here.rgb, col, cover), here.a);
 }

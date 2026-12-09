@@ -46,10 +46,26 @@
 
                 <CheckBox Content="Show the ground over the water"
                           IsChecked="{x:Bind ViewModel.ShowGround, Mode=TwoWay}" />
+
+                <TextBlock Text="Splashes"
+                           Style="{ThemeResource SubtitleTextBlockStyle}" />
+                <TextBlock Text="Click the water to splash. 0.3 is a footstep, 1 a stone dropped in, 2 a boulder; from 0.7 up drops fly out too."
+                           TextWrapping="Wrap"
+                           Opacity="0.8" />
+                <TextBlock Text="Splash Size" />
+                <Slider Minimum="0.2" Maximum="2.5" StepFrequency="0.1"
+                        Value="{x:Bind ViewModel.SplashSize, Mode=TwoWay}" />
+                <Button Content="Drop a stone in the lake"
+                        HorizontalAlignment="Stretch"
+                        Command="{x:Bind ViewModel.DropStoneCommand}" />
+                <CheckBox Content="Someone wading across the river"
+                          IsChecked="{x:Bind ViewModel.IsWading, Mode=TwoWay}" />
             </StackPanel>
         </ScrollViewer>
 
-        <mercury:GameCanvasView Grid.Column="1"
+        <mercury:GameCanvasView x:Name="Canvas"
+                                Grid.Column="1"
+                                PointerPressed="OnCanvasPressed"
                                 UpdateRate="16.66666667"
                                 Sprites="{x:Bind ViewModel.Sprites, Mode=OneWay}" />
     </Grid>

@@ -9,7 +9,7 @@ update loops within a modern Windows application using MVVM patterns.
 
 ### Version
 
-Current version: `1.0.32`
+Current version: `1.0.33`
 
 ### Features
 
@@ -48,11 +48,17 @@ Current version: `1.0.32`
  - **Smoke (v1.0.27)**: `Smoke` draws a cloud of smoke from code out of soft, noisy puffs: a burst that rolls out, hangs thick and drifts apart (a smoke bomb or a puff of dust), or a plume that keeps rising and leaning with the wind (a campfire or chimney). It's worked out from its age, so it can be scrubbed to any moment.
  - **Light map (v1.0.29)**: `LightMap` darkens everything before it in `Sprites` by an `Ambient` colour (night, a cave), and every `PictureBox` with `IsLight` set pushes that darkness back. A lamp at full strength shows the scene as it looks by day, tinted by its colour, and never brighter, so lamps can light a wide area without washing out the map. `Glow` adds a share of each light over the scene so flames still look hot.
  - **Fog (v1.0.30)**: `Fog` draws drifting fog or mist from code over the canvas or an area of it. Two layers of soft noise drift with the wind at different sizes and speeds so it keeps changing shape, `Patchiness` breaks it into banks with clear air between, an area's edges fade out, and it stays put in the world when the view scrolls. Put it before a `LightMap` and lamps light it at night.
+ - **Water splashes (v1.0.33)**: `Water.Splash(x, y, size)` sends rings out across the water from a point, for a footstep or something dropped in. The rings bend and shade the floor under them rather than drawing lines, break up along their length and drift with the current; bigger splashes churn the water where they go in and throw up drops (`Water.Spray`). `Water.DepthAt(x, y)` says how deep the water is at a point, so a game can tell who is standing in it.
  - **Water (v1.0.32)**: `Water` draws water from code with a pixel shader, so there are no animation frames or masks to make. Give it stretches of water (`WaterRegion`: a floor, the height of its banks, a flow and a shore width) and a `Level`: wherever the level is above the floor there's water, as deep as the difference. The floor shows through, tinted by depth, bright and clear along the shore and falling away into the dark, and bent by the swell. Rivers carry their glints downstream. Changing `Level` over time fills or drains it while you watch, and the ground it leaves stays wet for a while. Optional shoreline ripples light the floor along the shore. `WaterStyle` has presets for the sea, a clear river, a cave pool, a swamp and the cold grey of a dam.
  - **Masks (v1.0.31)**: a `PictureBox` can be cut by a greyscale mask image (`MaskPath`): white shows the picture, black or transparent hides it and grey shows it partly. `MaskViewport` picks the part of the mask laid over the picture, so one big mask can cut many tiles. It lets a repeating animated picture show only where it belongs, such as foam along one shore or light ripples in the shallows.
 
 ### Changes
 
+- 1.0.33
+  - Added `Water.Splash(x, y, size)`: rings spreading out from a point on the water, in map pixels. Size 0.3 is a footstep, 1 something dropped in, 2 a boulder. The rings tilt the surface like the swell does, so they bend the floor under them and shade it lighter and darker, with uneven, broken crests; they fade as they spread and drift with the current. From 0.7 up a splash also churns the water briefly where it went in and throws up drops. Up to 8 splashes show at once, a new one replaces the oldest. Nothing happens where it's dry, and it returns whether it splashed.
+  - Added `Water.Spray`, a `WaterSpray` that draws the drops splashes throw up. Put it in `Sprites` over the characters, so drops show in the air and where they land on the bank. It follows the water's place on the canvas.
+  - Added `Water.DepthAt(x, y)`: how deep the water is at a point (map pixels), 0 or less where it's dry. Use it to splash a character's steps only while they're in the water.
+  - The water demo page splashes where the water is clicked, drops a stone in the lake and has someone wade across the river.
 - 1.0.32
   - Added `Water`, a `PictureBox` that draws water instead of a picture, over everything before it in `Sprites`. Put it after the floor it covers (an underlayment picture, underwater props) and before the ground with the hole the water shows through. `X` and `Y` are its top left corner on the canvas, `Width` and `Height` its size in map pixels, and `ScaleX` and `ScaleY` how big a map pixel is on the canvas.
   - The water is made of `Regions`, each a `WaterRegion(Bounds, Floor, Bank, Flow, Shore)`: a rectangle in map pixels, the height of its floor in the middle, the height of the floor at its edge, which way and how fast it runs (map pixels a second, zero is still), and how wide its sloping shore is (map pixels). The floor slopes from `Bank` down to `Floor` across the shore, and neighbouring regions blend into each other, so a river can be drawn as a few rectangles.
@@ -372,6 +378,19 @@ water.Level = start + (target - start) * progress;
 ```
 
 Set `ShowRipples` to `false` to leave out the shoreline ripples. After loading a map, set `Level` and call `DryOut()` so the ground doesn't start wet.
+
+Splashes:
+
+```csharp
+// the drops big splashes throw up go over the characters
+Sprites.Add(water.Spray);
+
+// a step every so often while someone walks, only while their feet are in the water
+if (water.DepthAt(feetX, feetY) > 0.02f) water.Splash(feetX, feetY, 0.3f);
+
+// something dropped in: rings, a churn where it went in and drops flying out
+water.Splash(x, y, 1.0f);
+```
 
 #### Lightning
 

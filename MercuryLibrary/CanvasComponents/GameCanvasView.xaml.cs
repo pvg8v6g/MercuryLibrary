@@ -509,6 +509,13 @@ public sealed partial class GameCanvasView
                                 continue;
                             }
 
+                            // the drops splashes throw up, over everything before it
+                            if (sprite is WaterSpray spray)
+                            {
+                                spray.Draw(accumulator, seconds);
+                                continue;
+                            }
+
                             // a distortion bends everything drawn before it
                             if (sprite is Distortion distortion)
                             {
