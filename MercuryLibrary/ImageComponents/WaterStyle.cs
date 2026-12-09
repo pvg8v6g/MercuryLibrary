@@ -148,7 +148,7 @@ public sealed record WaterStyle
     // water they reach, in map pixels. Only ever on the water
     public Vector3 FoamColor { get; init; } = new(0.595f, 0.634f, 0.647f);
     public float FoamStrength { get; init; } = 0.45f;
-    public float FoamWidth { get; init; } = 5.0f;
+    public float FoamWidth { get; init; } = 2.5f;
 
     // the speed (map pixels a second) water runs choppy at
     public float RapidsSpeed { get; init; } = 70.0f;
