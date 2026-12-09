@@ -71,8 +71,26 @@ public class WaterViewModel : PropertyChangedUpdater
         set
         {
             if (!SetField(ref field, value)) return;
-            if (value) Sprites.Add(_ground);
+            if (value) Sprites.Insert(Sprites.IndexOf(_water) + 1, _ground);
             else Sprites.Remove(_ground);
+        }
+    } = true;
+
+    public bool ShowRipples
+    {
+        get;
+        set
+        {
+            if (SetField(ref field, value)) _water.ShowRipples = value;
+        }
+    } = true;
+
+    public bool ShowFoam
+    {
+        get;
+        set
+        {
+            if (SetField(ref field, value)) _water.ShowFoam = value;
         }
     } = true;
 
@@ -87,6 +105,9 @@ public class WaterViewModel : PropertyChangedUpdater
         Sprites.Add(new PictureBox { ImagePath = "Graphics/water_floor.png" });
         Sprites.Add(_water);
         Sprites.Add(_ground);
+
+        // the foam laps over the ground, so it goes after it
+        Sprites.Add(_water.FoamLayer);
     }
 
     // eases the level to the target over the chosen seconds, so you can watch it drain or fill

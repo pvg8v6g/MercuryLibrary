@@ -4,12 +4,18 @@
 // Input 0 is the scene drawn so far (the bed under the water, underwater props), sampled at an offset for the wobble.
 // Input 1 is the water's field laid over the scene: red and green are the flow (0.5 is still), blue is the height of
 // the bed. Where the water level is above the bed there's water, as deep as the difference.
+//
+// It runs in two stages. Stage 0 draws the water over its floor, with the ripples of light on the floor of the shallows.
+// Stage 1 runs later, over the ground, and adds only the foam along the waterline, so the foam laps over the sand.
 
 #define D2D_INPUT_COUNT 2
 #define D2D_INPUT0_COMPLEX
 #define D2D_INPUT1_SIMPLE
 #define D2D_REQUIRES_SCENE_POSITION
 #include "d2d1effecthelpers.hlsli"
+
+// 0 the water, 1 the foam over the ground
+float Stage;
 
 // the clock, the water's surface and the line the ground is still wet up to (heights)
 float Time;
@@ -43,12 +49,14 @@ float3 SurfaceColor;
 float3 GlintColor;
 float GlintSize;
 float GlintStretch;
-float CausticAmount;
+float3 RippleColor;
+float RippleStrength;
 float WaveSize;
 float Wobble;
 float3 FoamColor;
-float ShoreFoam;
+float FoamStrength;
 float FoamWidth;
+float FoamReach;
 float RapidsSpeed;
 float WetDarkness;
 float EdgeSoftness;
@@ -79,12 +87,80 @@ float swell(float2 p)
     return noise(p / WaveSize) * 0.65 + noise(p / (WaveSize * 0.45) + 17.3) * 0.35;
 }
 
+// smooth noise with a spread of about -1 to 1 around 0, features about `size` map pixels
+float field(float2 p, float size, float seed)
+{
+    return (noise(p / size + seed) - 0.5) * 5.0;
+}
+
+// two noise fields mixed round a circle as the clock turns, so it changes all the time and never drifts away
+float turning(float2 p, float size, float seedA, float seedB, float c, float s)
+{
+    return field(p, size, seedA) * c + field(p, size, seedB) * s;
+}
+
+// the ripples of light on the floor of the shallows: the edges of slowly moving, warped cells, brightest where two cells
+// meet, with a soft glow (the same recipe as the island's old Ripples frames)
+float ripples(float2 p)
+{
+    float turn = Time * 6.2831853 / 5.0;
+    float c = cos(turn);
+    float s = sin(turn);
+    float2 warp = float2(turning(p, 80.0, 11.1, 12.2, c, s), turning(p, 80.0, 13.3, 14.4, c, s)) * 7.0;
+    float size = 34.0;
+    float2 q = (p + warp) / size;
+    float2 cell = floor(q);
+    float2 f = frac(q);
+    float f1 = 8.0;
+    float f2 = 8.0;
+
+    [unroll]
+    for (int y = -1; y <= 1; y++)
+    {
+        [unroll]
+        for (int x = -1; x <= 1; x++)
+        {
+            float2 g = float2(x, y);
+            float2 id = cell + g;
+            float phase = hash(id + 31.3) * 6.2831853;
+            float radius = (4.0 + 4.0 * hash(id + 45.5)) / size;
+            float2 spot = g + float2(hash(id), hash(id + 17.17)) + radius * float2(cos(turn + phase), sin(turn + phase));
+            float d = length(spot - f);
+            if (d < f1)
+            {
+                f2 = f1;
+                f1 = d;
+            }
+            else if (d < f2)
+            {
+                f2 = d;
+            }
+        }
+    }
+
+    float edge = (f2 - f1) * size;
+    return pow(exp(-edge / 3.2) + exp(-edge / 10.0) * 0.3, 1.3);
+}
+
+// soft froth full of small round holes, churning in place (the same recipe as the island's old Foam frames), 0 to 1
+float froth(float2 p)
+{
+    float turn = Time * 6.2831853 / 4.0;
+    float c = cos(turn);
+    float s = sin(turn);
+    float body = turning(p, 26.0, 1.3, 8.7, c, s);
+    float holes = turning(p, 6.0, 3.1, 5.9, c, s);
+    float patch = turning(p, 60.0, 2.2, 6.6, c, s);
+    float v = smoothstep(-0.4, 0.9, 0.7 * body + 0.5 * patch);
+    v *= 1.0 - 0.75 * smoothstep(0.2, 1.1, holes);
+    float specks = smoothstep(1.6, 2.4, -holes) * 0.35 * v;
+    return saturate(v * 0.8 + specks);
+}
+
 struct Surface
 {
     float2 slope;
     float glint;
-    float foam;
-    float caustic;
 };
 
 // one copy of the moving surface. Glints lie across the screen like sunlight on the old water frames, whichever way the
@@ -102,14 +178,6 @@ Surface layer(float2 p)
     float g = noise(float2(p.x / (GlintSize * GlintStretch), p.y / GlintSize)) *
               noise(float2(p.x / (GlintSize * GlintStretch * 0.7), p.y / (GlintSize * 0.8)) + 41.7);
     s.glint = smoothstep(0.56, 0.86, g);
-
-    // lumpy foam for the shore
-    s.foam = noise(p / 6.0) * 0.65 + noise(p / 2.6 + 9.1) * 0.35;
-
-    // bright net of light on the bed, where two ridged patterns cross
-    float c1 = 1.0 - abs(noise(p / 22.0) * 2.0 - 1.0);
-    float c2 = 1.0 - abs(noise(p / 15.0 + 5.5) * 2.0 - 1.0);
-    s.caustic = pow(saturate(c1 * c2), 6.0);
     return s;
 }
 
@@ -121,15 +189,33 @@ D2D_PS_ENTRY(main)
     float bed = BedMin + field.b * BedRange;
     float depth = Level - bed;
 
+    // map pixels, so the pattern stays put in the world and scales with the map
+    float2 p = (scene - Origin) / PixelScale;
+
+    // how far this pixel is from the waterline, in map pixels (negative on the land side): the depth over how fast the
+    // floor rises here. Worked out before any branch, the screen derivatives need every pixel
+    float rise = length(float2(ddx(depth), ddy(depth)));
+    float fromShore = depth / max(rise, 0.00001) / PixelScale;
+
+    // the foam stage: froth along the waterline, laid over the ground so it laps onto the sand
+    if (Stage > 0.5)
+    {
+        float lap = 3.0 * sin(Time * 1.3 + p.x * 0.031 + p.y * 0.017);
+        float x = fromShore + lap;
+        // feathered both ways: strongest right at the waterline, fading out over the water and onto the land
+        float band = smoothstep(-FoamReach, 0.0, x) * (1.0 - smoothstep(0.0, FoamWidth, x));
+
+        // none on dry ground that rises steeply: that's the end of the water's area or a wall, not a shore
+        band *= depth > 0.0 ? 1.0 : 1.0 - smoothstep(0.08, 0.14, rise / PixelScale);
+        return float4(here.rgb + FoamColor * froth(p) * band * FoamStrength, here.a);
+    }
+
     // above the water: ground the water has just left stays dark and wet for a while
     if (depth <= 0.0)
     {
         float wet = WetDarkness * saturate((WetLevel - bed) / 0.04);
         return float4(here.rgb * (1.0 - wet), here.a);
     }
-
-    // map pixels, so the pattern stays put in the world and scales with the map
-    float2 p = (scene - Origin) / PixelScale;
 
     // the flow: rivers carry the pattern downstream, still water drifts a little so it never freezes
     float2 flow = (field.rg * 2.0 - 1.0) * MaxFlow;
@@ -145,8 +231,6 @@ D2D_PS_ENTRY(main)
     float w = abs(1.0 - 2.0 * t0);
     float2 slope = lerp(a.slope, b.slope, w);
     float glint = lerp(a.glint, b.glint, w);
-    float foamNoise = lerp(a.foam, b.foam, w);
-    float caustic = lerp(a.caustic, b.caustic, w);
 
     // fast water is choppy: a steeper swell that bends the floor more (no white water)
     float rapids = smoothstep(RapidsSpeed * 0.6, RapidsSpeed * 1.5, speed);
@@ -164,22 +248,21 @@ D2D_PS_ENTRY(main)
     col = Pivot + (col - Pivot) * (1.0 + BandContrast * band);
     float bright = 1.0 + (ShoreBrightness - 1.0) * (1.0 - smoothstep(0.0, ShoreReach, d));
     col = max(col, 0.0) * Tint * bright * lerp(float3(1, 1, 1), BandTint, band);
-    col += col * caustic * CausticAmount * (1.0 - band);
 
     // then it falls away into the deep
     float deep = smoothstep(DeepStart, DeepEnd, d);
     col = lerp(col, DeepColor, saturate(Murk + (1.0 - Murk) * deep));
 
+    // ripples of light on the floor of the shallows, bent with the floor, gone before the drop
+    if (RippleStrength > 0.0)
+    {
+        float shallows = 1.0 - smoothstep(0.35, 0.8, d);
+        col += RippleColor * ripples(p + bend / PixelScale) * shallows * RippleStrength;
+    }
+
     // the surface's own light, laid on like the old Linear Dodge frames
     float sheen = saturate(dot(slope, float2(-0.6, -0.8)));
     col += SurfaceColor + GlintColor * saturate(glint + sheen * 0.15);
-
-    // foam where it laps the shore
-    float lap = 0.75 + 0.25 * sin(Time * 1.3 + foamNoise * 4.0);
-    float shore = 1.0 - smoothstep(0.0, FoamWidth * lap, depth);
-    float amount = saturate(shore * ShoreFoam * 0.75);
-    float foam = smoothstep(1.0 - amount, 1.1 - amount, foamNoise);
-    col = lerp(col, FoamColor, foam * 0.9);
 
     return float4(lerp(here.rgb, col, cover), here.a);
 }

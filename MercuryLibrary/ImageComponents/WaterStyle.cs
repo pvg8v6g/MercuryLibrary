@@ -10,8 +10,9 @@ namespace MercuryLibrary.ImageComponents;
 ///   the floor, tinted (Tint), brighter in the clear shallows (ShoreBrightness, fading out by ShoreReach),
 ///   then a band with more contrast and its own tint (BandStart to BandEnd, BandContrast, BandTint),
 ///   then falling away into DeepColor (DeepStart to DeepEnd), with Murk hiding the floor even in the shallows,
-///   with the surface's own light added on top (SurfaceColor, glints in GlintColor) and foam where it laps the shore
-///   and where it runs faster than RapidsSpeed.
+///   with ripples of light on the floor of the shallows (RippleColor), the surface's own light added on top
+///   (SurfaceColor, glints in GlintColor), and froth along the waterline (FoamColor) drawn by the water's foam layer.
+/// Ripples and foam are optional: switch them off on the water (ShowRipples, ShowFoam) or set their strength to 0.
 /// </summary>
 public sealed record WaterStyle
 {
@@ -33,7 +34,7 @@ public sealed record WaterStyle
         DeepColor = new Vector3(0.02f, 0.07f, 0.06f),
         SurfaceColor = new Vector3(0.012f, 0.03f, 0.03f),
         GlintColor = new Vector3(0.20f, 0.25f, 0.24f),
-        CausticAmount = 0.45f
+        RippleStrength = 1.2f
     };
 
     // a still, dark pool in a cave: little light, the floor gone almost at once
@@ -48,7 +49,8 @@ public sealed record WaterStyle
         DeepColor = new Vector3(0.0f, 0.01f, 0.02f),
         SurfaceColor = new Vector3(0.005f, 0.01f, 0.03f),
         GlintColor = new Vector3(0.10f, 0.14f, 0.20f),
-        CausticAmount = 0.1f,
+        RippleStrength = 0.4f,
+        FoamStrength = 0.5f,
         WetDarkness = 0.25f
     };
 
@@ -65,10 +67,10 @@ public sealed record WaterStyle
         Murk = 0.45f,
         SurfaceColor = new Vector3(0.02f, 0.02f, 0.005f),
         GlintColor = new Vector3(0.12f, 0.13f, 0.08f),
-        CausticAmount = 0.0f,
+        RippleStrength = 0.0f,
         Wobble = 1.5f,
-        FoamColor = new Vector3(0.62f, 0.62f, 0.48f),
-        ShoreFoam = 0.3f
+        FoamColor = new Vector3(0.36f, 0.36f, 0.27f),
+        FoamStrength = 0.5f
     };
 
     // the Dam: cold grey water behind stone, deep and heavy
@@ -84,7 +86,7 @@ public sealed record WaterStyle
         Murk = 0.1f,
         SurfaceColor = new Vector3(0.02f, 0.025f, 0.035f),
         GlintColor = new Vector3(0.18f, 0.20f, 0.23f),
-        CausticAmount = 0.15f
+        RippleStrength = 0.5f
     };
 
     // every preset with its name, for pickers
@@ -134,18 +136,22 @@ public sealed record WaterStyle
     public float GlintSize { get; init; } = 4.0f;
     public float GlintStretch { get; init; } = 2.2f;
 
-    // the net of light on the floor in the shallows
-    public float CausticAmount { get; init; } = 0.3f;
+    // the web of light on the floor of the shallows (added light, like the old Ripples frames), and how strong it is
+    public Vector3 RippleColor { get; init; } = new(0.074f, 0.156f, 0.14f);
+    public float RippleStrength { get; init; } = 1.0f;
 
     // the swell: how big one wave is and how far (map pixels) it bends the floor
     public float WaveSize { get; init; } = 44.0f;
     public float Wobble { get; init; } = 2.5f;
 
-    // foam: its colour, how much laps the shore (0 to 1), how far out from the shore (a depth) and the speed (map
-    // pixels a second) the water turns white at
-    public Vector3 FoamColor { get; init; } = new(0.86f, 0.92f, 0.92f);
-    public float ShoreFoam { get; init; } = 0.55f;
-    public float FoamWidth { get; init; } = 0.05f;
+    // the froth along the waterline (added light, like the old Foam frames): its colour, how strong it is, how far out
+    // over the water it reaches and how far up onto the land, in map pixels
+    public Vector3 FoamColor { get; init; } = new(0.595f, 0.634f, 0.647f);
+    public float FoamStrength { get; init; } = 0.65f;
+    public float FoamWidth { get; init; } = 30.0f;
+    public float FoamReach { get; init; } = 10.0f;
+
+    // the speed (map pixels a second) water runs choppy at
     public float RapidsSpeed { get; init; } = 70.0f;
 
     // how dark ground the water has just left looks while it's wet (0 to 1)

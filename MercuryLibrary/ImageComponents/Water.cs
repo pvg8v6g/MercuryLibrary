@@ -28,7 +28,11 @@ public sealed record WaterRegion(Rect Bounds, float Floor, float Bank, Vector2 F
 /// deep as the difference, so raising or lowering Level fills or drains it, and changing Level a little every update
 /// lets the player watch the water go down. Ground the water has just left stays wet and dries over a few seconds.
 /// The look comes from Style: the floor shows through tinted, brighter in the shallows and darker in the deep, bent by
-/// the swell; rivers carry their glints and foam downstream and turn white where they run fast.
+/// the swell, with ripples of light on the floor of the shallows; rivers carry their glints downstream.
+///
+/// Froth along the waterline has to lap over the sand, so it's drawn by a second picture, FoamLayer: put it in the
+/// Sprites after the ground. Ripples and foam are both optional (ShowRipples, ShowFoam). Both place themselves from the
+/// water's depth, so they follow the waterline and the shallows as the level changes.
 ///
 /// X and Y are the top left corner on the canvas, Width and Height the size in map pixels, ScaleX and ScaleY how big a
 /// map pixel is on the canvas. The pattern is fixed to the map, so move X and Y with the camera like the map's pictures.
@@ -124,6 +128,28 @@ public class Water : PictureBox
         set => SetField(ref field, value);
     } = WaterStyle.Sea;
 
+    // the ripples of light on the floor of the shallows
+    public bool ShowRipples
+    {
+        get;
+        set => SetField(ref field, value);
+    } = true;
+
+    // the froth along the waterline (drawn by FoamLayer, which has to be in the Sprites after the ground)
+    public bool ShowFoam
+    {
+        get;
+        set => SetField(ref field, value);
+    } = true;
+
+    // the picture that draws this water's foam: put it in the Sprites after the ground the foam laps over
+    public WaterFoam FoamLayer { get; }
+
+    public Water()
+    {
+        FoamLayer = new WaterFoam(this);
+    }
+
     #endregion
 
     #region Methods
@@ -141,6 +167,25 @@ public class Water : PictureBox
         lock (_lock)
         {
             UpdateWet(seconds);
+            DrawStage(sender, scene, seconds, 0);
+        }
+    }
+
+    // draws the foam along the waterline over the scene (the ground by now)
+    internal void DrawFoam(ICanvasResourceCreatorWithDpi sender, CanvasRenderTarget scene, double seconds)
+    {
+        if (!ShowFoam || Style.FoamStrength <= 0) return;
+
+        lock (_lock)
+        {
+            DrawStage(sender, scene, seconds, 1);
+        }
+    }
+
+    // one stage of the shader over the water's part of the scene: 0 the water, 1 the foam
+    private void DrawStage(ICanvasResourceCreatorWithDpi sender, CanvasRenderTarget scene, double seconds, int stage)
+    {
+        {
             if (_regions.Count == 0 || Width <= 0 || Height <= 0 || ScaleX <= 0 || ScaleY <= 0) return;
 
             var screen = new Rect(0, 0, scene.Size.Width, scene.Size.Height);
@@ -177,6 +222,7 @@ public class Water : PictureBox
             effect.Source2 = fieldTarget;
             effect.Source2Mapping = SamplerCoordinateMapping.OneToOne;
             SetProperties(effect, style, seconds, dpiScale, pixelScale);
+            effect.Properties["Stage"] = (float) stage;
 
             try
             {
@@ -230,12 +276,14 @@ public class Water : PictureBox
         p["GlintColor"] = style.GlintColor;
         p["GlintSize"] = style.GlintSize;
         p["GlintStretch"] = style.GlintStretch;
-        p["CausticAmount"] = style.CausticAmount;
+        p["RippleColor"] = style.RippleColor;
+        p["RippleStrength"] = ShowRipples ? style.RippleStrength : 0.0f;
         p["WaveSize"] = style.WaveSize;
         p["Wobble"] = style.Wobble;
         p["FoamColor"] = style.FoamColor;
-        p["ShoreFoam"] = style.ShoreFoam;
+        p["FoamStrength"] = style.FoamStrength;
         p["FoamWidth"] = style.FoamWidth;
+        p["FoamReach"] = style.FoamReach;
         p["RapidsSpeed"] = style.RapidsSpeed;
         p["WetDarkness"] = style.WetDarkness;
         p["EdgeSoftness"] = style.EdgeSoftness;
@@ -475,4 +523,18 @@ public class Water : PictureBox
     }
 
     #endregion
+}
+
+/// <summary>
+/// The froth along a <see cref="Water"/>'s waterline. It comes with the water (Water.FoamLayer): put it in the canvas'
+/// Sprites after the ground, so the foam laps over the sand. It draws nothing when the water's ShowFoam is off.
+/// </summary>
+public class WaterFoam : PictureBox
+{
+    internal WaterFoam(Water water)
+    {
+        Water = water;
+    }
+
+    public Water Water { get; }
 }

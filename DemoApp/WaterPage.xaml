@@ -41,6 +41,12 @@
                         HorizontalAlignment="Stretch"
                         Command="{x:Bind ViewModel.FillCommand}" />
 
+                <CheckBox Content="Ripples of light in the shallows"
+                          IsChecked="{x:Bind ViewModel.ShowRipples, Mode=TwoWay}" />
+
+                <CheckBox Content="Foam along the waterline"
+                          IsChecked="{x:Bind ViewModel.ShowFoam, Mode=TwoWay}" />
+
                 <CheckBox Content="Show the ground over the water"
                           IsChecked="{x:Bind ViewModel.ShowGround, Mode=TwoWay}" />
             </StackPanel>
