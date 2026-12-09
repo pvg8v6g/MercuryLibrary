@@ -211,8 +211,14 @@ D2D_PS_ENTRY(main)
     float rise = length(float2(rx, ry)) * BedRange / 16.0;
     float fromShore = depth / max(rise, 0.0001);
 
-    // the bright shallows hug the shore: only this many map pixels out from the waterline
-    float nearShore = 1.0 - smoothstep(0.0, ShallowWidth, fromShore);
+    // the bright shallows hug the shore: about ShallowWidth map pixels out from the waterline, wandering wider and
+    // narrower along the bank and fading out gently, so they never make a straight band
+    float width = ShallowWidth * (0.55 + 0.9 * noise(p / 45.0 + 3.7));
+    float nearShore = 1.0 - smoothstep(0.0, width, fromShore);
+    nearShore *= nearShore;
+
+    // the ripples on the floor reach a little further than the brightening, breaking it up as it fades into the water
+    float rippleReach = 1.0 - smoothstep(0.0, width * 2.2, fromShore);
 
     // looking through the water: the bed bends with the swell, a little more where it's deeper
     float2 bend = slope * Wobble * PixelScale * (0.4 + 0.6 * saturate(d)) * cover;
@@ -231,7 +237,7 @@ D2D_PS_ENTRY(main)
     // ripples of light on the floor of the shallows, bent with the floor, gone before the drop
     if (RippleStrength > 0.0)
     {
-        float shallows = (1.0 - smoothstep(0.35, 0.8, d)) * nearShore;
+        float shallows = (1.0 - smoothstep(0.35, 0.8, d)) * rippleReach;
         col += RippleColor * ripples(p + bend / PixelScale) * shallows * RippleStrength;
     }
 

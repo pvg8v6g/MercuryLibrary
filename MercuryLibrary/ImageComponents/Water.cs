@@ -191,7 +191,10 @@ public class Water : PictureBox
             effect.Source1Interpolation = CanvasImageInterpolation.Linear;
             // the wobble pulls the floor this far, and the shore ripples measure the shore's slope 8 map pixels each way
             effect.MaxSamplerOffset = (int) MathF.Ceiling(Math.Max(style.Wobble * 1.5f * 1.42f, 8.0f) * pixelScale) + 2;
-            effect.Source2 = fieldTarget;
+            // the field's edge stretched outward too: the shore is measured a few pixels to each side, and past the screen's
+            // edge it has to read the nearest pixel, not emptiness
+            using var fieldBorder = new BorderEffect { Source = fieldTarget, ExtendX = CanvasEdgeBehavior.Clamp, ExtendY = CanvasEdgeBehavior.Clamp };
+            effect.Source2 = fieldBorder;
             effect.Source2Mapping = SamplerCoordinateMapping.Offset;
             effect.Source2Interpolation = CanvasImageInterpolation.Linear;
             SetProperties(effect, style, seconds, dpiScale, pixelScale);
