@@ -10,7 +10,7 @@
 
 #define D2D_INPUT_COUNT 2
 #define D2D_INPUT0_COMPLEX
-#define D2D_INPUT1_SIMPLE
+#define D2D_INPUT1_COMPLEX
 #define D2D_REQUIRES_SCENE_POSITION
 #include "d2d1effecthelpers.hlsli"
 
@@ -185,28 +185,32 @@ D2D_PS_ENTRY(main)
 {
     float2 scene = D2DGetScenePosition().xy;
     float4 here = D2DSampleInputAtOffset(0, float2(0, 0));
-    float4 field = D2DGetInput(1);
+    float4 field = D2DSampleInputAtOffset(1, float2(0, 0));
     float bed = BedMin + field.b * BedRange;
     float depth = Level - bed;
 
     // map pixels, so the pattern stays put in the world and scales with the map
     float2 p = (scene - Origin) / PixelScale;
 
-    // how far this pixel is from the waterline, in map pixels (negative on the land side): the depth over how fast the
-    // floor rises here. Worked out before any branch, the screen derivatives need every pixel
-    float rise = length(float2(ddx(depth), ddy(depth)));
-    float fromShore = depth / max(rise, 0.00001) / PixelScale;
-
     // the foam stage: froth along the waterline, laid over the ground so it laps onto the sand
     if (Stage > 0.5)
     {
+        // how far this pixel is from the waterline, in map pixels (negative on the land side): the depth over how fast
+        // the floor rises, measured across 16 map pixels so it's smooth
+        float reach = 8.0 * PixelScale;
+        float rx = D2DSampleInputAtOffset(1, float2(reach, 0)).b - D2DSampleInputAtOffset(1, float2(-reach, 0)).b;
+        float ry = D2DSampleInputAtOffset(1, float2(0, reach)).b - D2DSampleInputAtOffset(1, float2(0, -reach)).b;
+        float rise = length(float2(rx, ry)) * BedRange / 16.0;
+        float fromShore = depth / max(rise, 0.0001);
+
         float lap = 3.0 * sin(Time * 1.3 + p.x * 0.031 + p.y * 0.017);
         float x = fromShore + lap;
-        // feathered both ways: strongest right at the waterline, fading out over the water and onto the land
-        float band = smoothstep(-FoamReach, 0.0, x) * (1.0 - smoothstep(0.0, FoamWidth, x));
+        // feathered both ways: strongest right at the waterline, thinning out gently over the water and onto the land
+        float fade = saturate(1.0 - x / FoamWidth);
+        float band = smoothstep(-FoamReach, 0.0, x) * fade * fade;
 
         // none on dry ground that rises steeply: that's the end of the water's area or a wall, not a shore
-        band *= depth > 0.0 ? 1.0 : 1.0 - smoothstep(0.08, 0.14, rise / PixelScale);
+        band *= depth > 0.0 ? 1.0 : 1.0 - smoothstep(0.08, 0.14, rise);
         return float4(here.rgb + FoamColor * froth(p) * band * FoamStrength, here.a);
     }
 

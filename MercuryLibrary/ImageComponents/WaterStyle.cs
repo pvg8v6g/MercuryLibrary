@@ -147,8 +147,8 @@ public sealed record WaterStyle
     // the froth along the waterline (added light, like the old Foam frames): its colour, how strong it is, how far out
     // over the water it reaches and how far up onto the land, in map pixels
     public Vector3 FoamColor { get; init; } = new(0.595f, 0.634f, 0.647f);
-    public float FoamStrength { get; init; } = 0.65f;
-    public float FoamWidth { get; init; } = 30.0f;
+    public float FoamStrength { get; init; } = 0.45f;
+    public float FoamWidth { get; init; } = 40.0f;
     public float FoamReach { get; init; } = 10.0f;
 
     // the speed (map pixels a second) water runs choppy at

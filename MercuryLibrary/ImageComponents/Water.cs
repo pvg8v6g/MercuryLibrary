@@ -218,9 +218,11 @@ public class Water : PictureBox
             effect.Source1 = border;
             effect.Source1Mapping = SamplerCoordinateMapping.Offset;
             effect.Source1Interpolation = CanvasImageInterpolation.Linear;
-            effect.MaxSamplerOffset = (int) MathF.Ceiling(style.Wobble * pixelScale * 1.5f * 1.42f) + 2;
+            // the wobble pulls the floor this far, and the foam measures the shore's slope 8 map pixels each way
+            effect.MaxSamplerOffset = (int) MathF.Ceiling(Math.Max(style.Wobble * 1.5f * 1.42f, 8.0f) * pixelScale) + 2;
             effect.Source2 = fieldTarget;
-            effect.Source2Mapping = SamplerCoordinateMapping.OneToOne;
+            effect.Source2Mapping = SamplerCoordinateMapping.Offset;
+            effect.Source2Interpolation = CanvasImageInterpolation.Linear;
             SetProperties(effect, style, seconds, dpiScale, pixelScale);
             effect.Properties["Stage"] = (float) stage;
 
