@@ -9,7 +9,7 @@ update loops within a modern Windows application using MVVM patterns.
 
 ### Version
 
-Current version: `1.0.31`
+Current version: `1.0.32`
 
 ### Features
 
@@ -48,10 +48,20 @@ Current version: `1.0.31`
  - **Smoke (v1.0.27)**: `Smoke` draws a cloud of smoke from code out of soft, noisy puffs: a burst that rolls out, hangs thick and drifts apart (a smoke bomb or a puff of dust), or a plume that keeps rising and leaning with the wind (a campfire or chimney). It's worked out from its age, so it can be scrubbed to any moment.
  - **Light map (v1.0.29)**: `LightMap` darkens everything before it in `Sprites` by an `Ambient` colour (night, a cave), and every `PictureBox` with `IsLight` set pushes that darkness back. A lamp at full strength shows the scene as it looks by day, tinted by its colour, and never brighter, so lamps can light a wide area without washing out the map. `Glow` adds a share of each light over the scene so flames still look hot.
  - **Fog (v1.0.30)**: `Fog` draws drifting fog or mist from code over the canvas or an area of it. Two layers of soft noise drift with the wind at different sizes and speeds so it keeps changing shape, `Patchiness` breaks it into banks with clear air between, an area's edges fade out, and it stays put in the world when the view scrolls. Put it before a `LightMap` and lamps light it at night.
+ - **Water (v1.0.32)**: `Water` draws water from code with a pixel shader, so there are no animation frames or masks to make. Give it stretches of water (`WaterRegion`: a floor, the height of its banks, a flow and a shore width) and a `Level`: wherever the level is above the floor there's water, as deep as the difference. The floor shows through, tinted by depth, bright and clear along the shore and falling away into the dark, and bent by the swell. Rivers carry their glints downstream. Changing `Level` over time fills or drains it while you watch, and the ground it leaves stays wet for a while. Optional shoreline ripples light the floor along the shore. `WaterStyle` has presets for the sea, a clear river, a cave pool, a swamp and the cold grey of a dam.
  - **Masks (v1.0.31)**: a `PictureBox` can be cut by a greyscale mask image (`MaskPath`): white shows the picture, black or transparent hides it and grey shows it partly. `MaskViewport` picks the part of the mask laid over the picture, so one big mask can cut many tiles. It lets a repeating animated picture show only where it belongs, such as foam along one shore or light ripples in the shallows.
 
 ### Changes
 
+- 1.0.32
+  - Added `Water`, a `PictureBox` that draws water instead of a picture, over everything before it in `Sprites`. Put it after the floor it covers (an underlayment picture, underwater props) and before the ground with the hole the water shows through. `X` and `Y` are its top left corner on the canvas, `Width` and `Height` its size in map pixels, and `ScaleX` and `ScaleY` how big a map pixel is on the canvas.
+  - The water is made of `Regions`, each a `WaterRegion(Bounds, Floor, Bank, Flow, Shore)`: a rectangle in map pixels, the height of its floor in the middle, the height of the floor at its edge, which way and how fast it runs (map pixels a second, zero is still), and how wide its sloping shore is (map pixels). The floor slopes from `Bank` down to `Floor` across the shore, and neighbouring regions blend into each other, so a river can be drawn as a few rectangles.
+  - `Level` is the height of the water's surface. Wherever it's above the floor there's water, as deep as the difference, so raising or lowering it fills or drains the water and the waterline moves across the sloping shore. Change it a little every update to let the player watch the water go down. Ground the water has just left stays wet, darkened by the style's `WetDarkness`, and dries from the top down at `DryRate` (heights a second). `DryOut()` dries it all at once, for a map just loaded.
+  - `Style` is a `WaterStyle` that sets the look: the floor tinted by `Tint`, brighter along the shore (`ShoreBrightness`, within `ShallowWidth` map pixels of the waterline, wandering along the bank so it never makes a straight band), a band with more contrast before the drop (`BandStart`, `BandEnd`, `BandContrast`, `BandTint`), then falling away into `DeepColor` (`DeepStart`, `DeepEnd`, with `Murk` hiding the floor even in the shallows). The swell (`WaveSize`) bends the floor by up to `Wobble` map pixels, and glints (`GlintColor`, `GlintSize`, `GlintStretch`) and a faint `SurfaceColor` are added on top. Depths are measured against `DeepDepth`. Presets: `Sea` (the default), `ClearRiver`, `CavePool`, `Swamp` and `Dam`, all listed in `WaterStyle.Presets`.
+  - Rivers carry their swell and glints downstream at their flow. Glints always lie across the screen, whichever way the water runs, and fast water (over `RapidsSpeed`) is only choppier, never white.
+  - Optional shoreline ripples (`ShowRipples`, on by default, strength `RippleStrength` in the style): a web of light on the floor of the shallows along the shore, fading out into the water. They stay on the water and follow the shore as the level changes.
+  - The water is drawn by one pixel shader, `Shaders\Water.hlsl`, compiled by `Shaders\build_shaders.bat` into `Water.bin`, which the library embeds. The regions are turned into a small field of floor heights and flow (one texel per 4 map pixels) when they change, so nothing has to be loaded.
+  - The demo app has a Water tab: a river running down a short fast stretch into a still lake, with a style picker, a level slider, Drain and Fill buttons that move the level over a chosen number of seconds, a Shoreline ripples tick box and a tick box to hide the ground.
 - 1.0.31
   - Added `PictureBox.MaskPath` and `PictureBox.MaskViewport`. The mask's brightness becomes the picture's alpha. It's applied to the cropped frame before colour effects, tint, scale and rotation, so it lines up with the picture's own pixels and moves with it.
   - `MaskViewport` is in the mask's own size and is stretched over the picture's viewport; any part of it outside the mask image is hidden. With no `MaskViewport` the whole mask is stretched over the picture.
@@ -335,6 +345,33 @@ Sprites.Insert(Sprites.IndexOf(lightMap), fog);
 fog.ScrollX = (float) camera.X;
 fog.ScrollY = (float) camera.Y;
 ```
+
+#### Water
+
+```csharp
+// a river running east into a still lake. Heights are in any units: here the banks are 0 and the lake is 2 deep
+var water = new Water
+{
+    Width = 1008, Height = 720,
+    Level = -0.15f,
+    Style = WaterStyle.Sea,
+    Regions =
+    [
+        new WaterRegion(new Rect(0, 150, 620, 130), Floor: -0.9f, Bank: 0, Flow: new Vector2(45, 0), Shore: 34),
+        new WaterRegion(new Rect(360, 420, 620, 290), Floor: -2.0f, Bank: 0, Flow: Vector2.Zero, Shore: 130)
+    ]
+};
+
+// the floor first, then the water, then the ground with the hole the water shows through
+Sprites.Add(floor);
+Sprites.Add(water);
+Sprites.Add(ground);
+
+// each update while draining: ease the level down, the waterline pulls back and the shore it leaves stays wet
+water.Level = start + (target - start) * progress;
+```
+
+Set `ShowRipples` to `false` to leave out the shoreline ripples. After loading a map, set `Level` and call `DryOut()` so the ground doesn't start wet.
 
 #### Lightning
 
