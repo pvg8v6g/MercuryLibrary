@@ -340,8 +340,8 @@ public class Water : PictureBox
 
         // smoothed among the water texels, so neighbouring regions run into each other without a seam
         Soften(bed, owner, columns, rows, 2);
-        Soften(flowX, owner, columns, rows, 4);
-        Soften(flowY, owner, columns, rows, 4);
+        Soften(flowX, owner, columns, rows, 12);
+        Soften(flowY, owner, columns, rows, 12);
 
         var lowest = float.MaxValue;
         var fastest = 1.0f;

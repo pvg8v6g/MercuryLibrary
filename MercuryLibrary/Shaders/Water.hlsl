@@ -87,8 +87,9 @@ struct Surface
     float caustic;
 };
 
-// one copy of the moving surface, its glints and foam stretched along `along` (more the faster it runs)
-Surface layer(float2 p, float2 along, float stretch)
+// one copy of the moving surface. Glints lie across the screen like sunlight on the old water frames, whichever way the
+// water runs
+Surface layer(float2 p)
 {
     Surface s;
 
@@ -97,14 +98,13 @@ Surface layer(float2 p, float2 along, float stretch)
     float e = 1.5;
     s.slope = clamp(float2(swell(p + float2(e, 0)) - h, swell(p + float2(0, e)) - h) / e * WaveSize, -1.5, 1.5);
 
-    // short streaks of light lying along the flow (across the screen on still water)
-    float2 q = float2(dot(p, along), dot(p, float2(-along.y, along.x)));
-    float g = noise(float2(q.x / (GlintSize * GlintStretch * stretch), q.y / GlintSize)) *
-              noise(float2(q.x / (GlintSize * GlintStretch * stretch * 0.7), q.y / (GlintSize * 0.8)) + 41.7);
+    // short streaks of light
+    float g = noise(float2(p.x / (GlintSize * GlintStretch), p.y / GlintSize)) *
+              noise(float2(p.x / (GlintSize * GlintStretch * 0.7), p.y / (GlintSize * 0.8)) + 41.7);
     s.glint = smoothstep(0.56, 0.86, g);
 
-    // white water, drawn out into streaks along the current
-    s.foam = noise(float2(q.x / (12.0 * stretch), q.y / 9.0)) * 0.6 + noise(float2(q.x / (5.0 * stretch), q.y / 4.0) + 9.1) * 0.4;
+    // lumpy foam for the shore
+    s.foam = noise(p / 6.0) * 0.65 + noise(p / 2.6 + 9.1) * 0.35;
 
     // bright net of light on the bed, where two ridged patterns cross
     float c1 = 1.0 - abs(noise(p / 22.0) * 2.0 - 1.0);
@@ -134,21 +134,23 @@ D2D_PS_ENTRY(main)
     // the flow: rivers carry the pattern downstream, still water drifts a little so it never freezes
     float2 flow = (field.rg * 2.0 - 1.0) * MaxFlow;
     float speed = length(flow);
-    float2 along = speed > 0.5 ? flow / speed : float2(1, 0);
     float2 drift = flow + float2(5.0, 1.5) * saturate(1.0 - speed / 10.0);
 
     // two copies a half cycle apart, each restarting while the other is showing, so the flow never smears
-    float cycle = 3.0;
+    float cycle = 1.0;
     float t0 = frac(Time / cycle);
     float t1 = frac(Time / cycle + 0.5);
-    float stretch = 1.0 + speed / 45.0;
-    Surface a = layer(p - drift * t0 * cycle + floor(Time / cycle) * float2(37.1, 17.9), along, stretch);
-    Surface b = layer(p - drift * t1 * cycle + floor(Time / cycle + 0.5) * float2(23.7, 51.3) + 300.0, along, stretch);
+    Surface a = layer(p - drift * t0 * cycle + floor(Time / cycle) * float2(37.1, 17.9));
+    Surface b = layer(p - drift * t1 * cycle + floor(Time / cycle + 0.5) * float2(23.7, 51.3) + 300.0);
     float w = abs(1.0 - 2.0 * t0);
     float2 slope = lerp(a.slope, b.slope, w);
     float glint = lerp(a.glint, b.glint, w);
     float foamNoise = lerp(a.foam, b.foam, w);
     float caustic = lerp(a.caustic, b.caustic, w);
+
+    // fast water is choppy: a steeper swell that bends the floor more (no white water)
+    float rapids = smoothstep(RapidsSpeed * 0.6, RapidsSpeed * 1.5, speed);
+    slope *= 1.0 + 1.5 * rapids;
 
     float cover = smoothstep(0.0, EdgeSoftness, depth);
     float d = depth / max(DeepDepth, 0.001);
@@ -172,12 +174,11 @@ D2D_PS_ENTRY(main)
     float sheen = saturate(dot(slope, float2(-0.6, -0.8)));
     col += SurfaceColor + GlintColor * saturate(glint + sheen * 0.15);
 
-    // foam where it laps the shore and where it runs fast
+    // foam where it laps the shore
     float lap = 0.75 + 0.25 * sin(Time * 1.3 + foamNoise * 4.0);
     float shore = 1.0 - smoothstep(0.0, FoamWidth * lap, depth);
-    float rapids = saturate((speed - RapidsSpeed) / max(RapidsSpeed, 1.0));
-    float amount = saturate(shore * ShoreFoam + rapids) * 0.75;
-    float foam = smoothstep(1.0 - amount, 1.12 - amount, foamNoise);
+    float amount = saturate(shore * ShoreFoam * 0.75);
+    float foam = smoothstep(1.0 - amount, 1.1 - amount, foamNoise);
     col = lerp(col, FoamColor, foam * 0.9);
 
     return float4(lerp(here.rgb, col, cover), here.a);
