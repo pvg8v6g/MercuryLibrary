@@ -234,10 +234,10 @@ D2D_PS_ENTRY(main)
         float fromShore = depth / max(rise, 0.0001);
 
         float fade = saturate(1.0 - fromShore / FoamWidth);
-        float x = fromShore + (noise(p / 12.0 + Time * 0.2) - 0.5) * 2.0;
-        float lines = pow(0.5 + 0.5 * cos(x * 6.2831853 / 3.5 + Time * 2.2), 5.0);
+        float x = fromShore + (noise(p / 10.0 + Time * 0.2) - 0.5) * 1.0;
+        float lines = pow(0.5 + 0.5 * cos(x * 6.2831853 / 2.5 + Time * 2.2), 4.0);
         float broken = 0.4 + 0.6 * smoothstep(0.25, 0.75, noise(p / 10.0 + float2(Time * 0.3, 0.0)));
-        col += FoamColor * lines * broken * smoothstep(0.0, 1.5, fromShore) * fade * fade * FoamStrength;
+        col += FoamColor * lines * broken * smoothstep(0.0, 0.75, fromShore) * fade * fade * FoamStrength;
     }
 
     // the surface's own light, laid on like the old Linear Dodge frames
