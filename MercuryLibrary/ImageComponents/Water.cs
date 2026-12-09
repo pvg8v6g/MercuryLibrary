@@ -255,6 +255,7 @@ public class Water : PictureBox
         p["FoamColor"] = style.FoamColor;
         p["FoamStrength"] = ShowFoam ? style.FoamStrength : 0.0f;
         p["FoamWidth"] = style.FoamWidth;
+        p["ShallowWidth"] = style.ShallowWidth;
         p["RapidsSpeed"] = style.RapidsSpeed;
         p["WetDarkness"] = style.WetDarkness;
         p["EdgeSoftness"] = style.EdgeSoftness;

@@ -53,6 +53,7 @@ float Wobble;
 float3 FoamColor;
 float FoamStrength;
 float FoamWidth;
+float ShallowWidth;
 float RapidsSpeed;
 float WetDarkness;
 float EdgeSoftness;
@@ -202,6 +203,17 @@ D2D_PS_ENTRY(main)
     float cover = smoothstep(0.0, EdgeSoftness, depth);
     float d = depth / max(DeepDepth, 0.001);
 
+    // how far this pixel is from the waterline, in map pixels: the depth over how fast the floor rises, measured across
+    // 16 map pixels so it's smooth (where the floor is flat it's far from any shore)
+    float reach = 8.0 * PixelScale;
+    float rx = D2DSampleInputAtOffset(1, float2(reach, 0)).b - D2DSampleInputAtOffset(1, float2(-reach, 0)).b;
+    float ry = D2DSampleInputAtOffset(1, float2(0, reach)).b - D2DSampleInputAtOffset(1, float2(0, -reach)).b;
+    float rise = length(float2(rx, ry)) * BedRange / 16.0;
+    float fromShore = depth / max(rise, 0.0001);
+
+    // the bright shallows hug the shore: only this many map pixels out from the waterline
+    float nearShore = 1.0 - smoothstep(0.0, ShallowWidth, fromShore);
+
     // looking through the water: the bed bends with the swell, a little more where it's deeper
     float2 bend = slope * Wobble * PixelScale * (0.4 + 0.6 * saturate(d)) * cover;
     float3 col = D2DSampleInputAtOffset(0, bend).rgb;
@@ -209,7 +221,7 @@ D2D_PS_ENTRY(main)
     // the floor: tinted, brighter in the clear shallows, then a band with more contrast before the drop
     float band = smoothstep(BandStart, BandEnd, d);
     col = Pivot + (col - Pivot) * (1.0 + BandContrast * band);
-    float bright = 1.0 + (ShoreBrightness - 1.0) * (1.0 - smoothstep(0.0, ShoreReach, d));
+    float bright = 1.0 + (ShoreBrightness - 1.0) * (1.0 - smoothstep(0.0, ShoreReach, d)) * nearShore;
     col = max(col, 0.0) * Tint * bright * lerp(float3(1, 1, 1), BandTint, band);
 
     // then it falls away into the deep
@@ -219,20 +231,13 @@ D2D_PS_ENTRY(main)
     // ripples of light on the floor of the shallows, bent with the floor, gone before the drop
     if (RippleStrength > 0.0)
     {
-        float shallows = 1.0 - smoothstep(0.35, 0.8, d);
+        float shallows = (1.0 - smoothstep(0.35, 0.8, d)) * nearShore;
         col += RippleColor * ripples(p + bend / PixelScale) * shallows * RippleStrength;
     }
 
-    // soft lines of light lapping in toward the waterline, faded in at the waterline itself and thinning out over the
-    // water. The distance from the waterline is the depth over how fast the floor rises, measured across 16 map pixels
+    // soft lines of light lapping in toward the waterline, faded in at the waterline itself and thinning out over the water
     if (FoamStrength > 0.0)
     {
-        float reach = 8.0 * PixelScale;
-        float rx = D2DSampleInputAtOffset(1, float2(reach, 0)).b - D2DSampleInputAtOffset(1, float2(-reach, 0)).b;
-        float ry = D2DSampleInputAtOffset(1, float2(0, reach)).b - D2DSampleInputAtOffset(1, float2(0, -reach)).b;
-        float rise = length(float2(rx, ry)) * BedRange / 16.0;
-        float fromShore = depth / max(rise, 0.0001);
-
         float fade = saturate(1.0 - fromShore / FoamWidth);
         float x = fromShore + (noise(p / 8.0 + Time * 0.2) - 0.5) * 0.5;
         float lines = pow(0.5 + 0.5 * cos(x * 6.2831853 / 1.6 + Time * 2.2), 6.0);
