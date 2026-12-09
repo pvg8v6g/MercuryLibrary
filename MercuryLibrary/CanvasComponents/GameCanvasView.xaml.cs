@@ -502,6 +502,13 @@ public sealed partial class GameCanvasView
                                 continue;
                             }
 
+                            // water covers the floor drawn before it
+                            if (sprite is Water water)
+                            {
+                                water.Draw(sender, accumulator, seconds);
+                                continue;
+                            }
+
                             // a distortion bends everything drawn before it
                             if (sprite is Distortion distortion)
                             {

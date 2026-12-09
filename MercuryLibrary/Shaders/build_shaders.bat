@@ -1,0 +1,11 @@
+@echo off
+rem Compiles the library's pixel shaders into the .bin files it embeds. Run it after changing a .hlsl file.
+setlocal
+set KIT=C:\Program Files (x86)\Windows Kits\10
+set VER=10.0.19041.0
+set FXC="%KIT%\bin\%VER%\x64\fxc.exe"
+set INC="%KIT%\Include\%VER%\um"
+cd /d "%~dp0"
+
+%FXC% /nologo /T ps_4_0 /O3 /E main /D D2D_FULL_SHADER /D D2D_ENTRY=main /I %INC% /Fo Water.bin Water.hlsl || exit /b 1
+echo Shaders built.

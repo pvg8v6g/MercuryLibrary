@@ -15,7 +15,7 @@
         <!-- NuGet Package Properties -->
         <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
         <PackageId>MercuryLibrary</PackageId>
-        <Version>1.0.31</Version>
+        <Version>1.0.32</Version>
         <Authors>Mercury Authors</Authors>
         <Description>A WinUI 3 component library for Mercury projects.</Description>
         <PackageProjectUrl>https://github.com/philb/MercuryLibrary</PackageProjectUrl>
@@ -35,6 +35,13 @@
 
     <ItemGroup>
         <None Include="README.md" Pack="true" PackagePath="\"/>
+    </ItemGroup>
+
+    <!-- pixel shaders, compiled by Shaders\build_shaders.bat: the .bin is embedded, the .hlsl is its source -->
+    <ItemGroup>
+        <EmbeddedResource Include="Shaders\Water.bin" LogicalName="MercuryLibrary.Shaders.Water.bin"/>
+        <None Include="Shaders\Water.hlsl"/>
+        <None Include="Shaders\build_shaders.bat"/>
     </ItemGroup>
 
     <!-- the Effekseer player's native half (built by ..\Native\build_bridge.bat). Copied next to the app,

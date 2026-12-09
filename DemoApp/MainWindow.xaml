@@ -105,6 +105,10 @@
             </Grid>
         </TabViewItem>
 
+        <TabViewItem Header="Water" IsClosable="False">
+            <local:WaterPage />
+        </TabViewItem>
+
         <TabViewItem Header="Distortions" IsClosable="False">
             <local:DistortionsPage />
         </TabViewItem>
