@@ -10,7 +10,8 @@ namespace DemoApp;
 /// <summary>
 /// A river running east, down a short rapids and south into a still lake. The floor picture is drawn first, the water
 /// over it, then the ground with the hole the water shows through. Heights: the banks are 0, the river's floor about -0.9,
-/// the lake's -2.
+/// the lake's -2. The river is three rectangles in one body of water, so they drain together; the lake is a body of its
+/// own with its own level.
 /// </summary>
 public class WaterViewModel : PropertyChangedUpdater
 {
@@ -24,16 +25,15 @@ public class WaterViewModel : PropertyChangedUpdater
         Level = FullLevel,
         Regions =
         [
-            new WaterRegion(new Rect(0, 150, 620, 130), -0.9f, 0, new Vector2(45, 0), 34),
-            new WaterRegion(new Rect(600, 150, 160, 130), -0.45f, 0, new Vector2(110, 25), 30),
-            new WaterRegion(new Rect(640, 260, 120, 200), -0.8f, 0, new Vector2(0, 70), 30),
-            new WaterRegion(new Rect(360, 420, 620, 290), -2.0f, 0, Vector2.Zero, 130)
+            new WaterRegion(new Rect(0, 150, 620, 130), -0.9f, 0, new Vector2(45, 0), 34, "River"),
+            new WaterRegion(new Rect(600, 150, 160, 130), -0.45f, 0, new Vector2(110, 25), 30, "River"),
+            new WaterRegion(new Rect(640, 260, 120, 200), -0.8f, 0, new Vector2(0, 70), 30, "River"),
+            new WaterRegion(new Rect(360, 420, 620, 290), -2.0f, 0, Vector2.Zero, 130, "Lake")
         ]
     };
 
     private readonly PictureBox _ground = new() { ImagePath = "Graphics/water_ground.png" };
     private readonly PictureBox _wader = new() { ImagePath = "Graphics/water_wader.png" };
-    private DispatcherTimer? _timer;
     private DispatcherTimer? _wadeTimer;
 
     public ObservableCollection<PictureBox> Sprites { get; } = [];
@@ -51,14 +51,17 @@ public class WaterViewModel : PropertyChangedUpdater
         }
     } = "Sea";
 
-    public double Level
+    // the two bodies of water, each with its own level
+    public IReadOnlyList<WaterBodyModel> Bodies { get; }
+
+    public WaterViewModel()
     {
-        get;
-        set
-        {
-            if (SetField(ref field, value)) _water.Level = (float) value;
-        }
-    } = FullLevel;
+        Bodies =
+        [
+            new WaterBodyModel(_water, "River", "River (three areas that drain together)", -0.95, FullLevel, () => Seconds),
+            new WaterBodyModel(_water, "Lake", "Lake (drains on its own)", EmptyLevel, FullLevel, () => Seconds)
+        ];
+    }
 
     // seconds a drain or fill takes
     public double Seconds
@@ -108,9 +111,6 @@ public class WaterViewModel : PropertyChangedUpdater
     // a stone dropped somewhere in the lake, as big as the splash size
     public RelayCommand DropStoneCommand => new(() => _water.Splash(560 + Random.Shared.Next(260), 520 + Random.Shared.Next(110), (float) SplashSize));
 
-    public RelayCommand DrainCommand => new(() => MoveLevel(EmptyLevel));
-
-    public RelayCommand FillCommand => new(() => MoveLevel(FullLevel));
 
     private void OnLoaded()
     {
@@ -160,16 +160,57 @@ public class WaterViewModel : PropertyChangedUpdater
         Sprites.Remove(_wader);
     }
 
+}
+
+/// <summary>
+/// One body of water in the demo: its level on a slider, and Drain and Fill easing it there over the chosen seconds.
+/// </summary>
+public class WaterBodyModel : PropertyChangedUpdater
+{
+    private readonly Water _water;
+    private readonly string _body;
+    private readonly double _empty;
+    private readonly double _full;
+    private readonly Func<double> _seconds;
+    private DispatcherTimer? _timer;
+
+    public WaterBodyModel(Water water, string body, string title, double empty, double full, Func<double> seconds)
+    {
+        _water = water;
+        _body = body;
+        _empty = empty;
+        _full = full;
+        _seconds = seconds;
+        Title = title;
+        Level = full;
+    }
+
+    public string Title { get; }
+
+    public double Level
+    {
+        get;
+        set
+        {
+            if (SetField(ref field, value)) _water.SetLevel(_body, (float) value);
+        }
+    }
+
+    public RelayCommand DrainCommand => new(() => MoveLevel(_empty));
+
+    public RelayCommand FillCommand => new(() => MoveLevel(_full));
+
     // eases the level to the target over the chosen seconds, so you can watch it drain or fill
     private void MoveLevel(double target)
     {
         _timer?.Stop();
         var start = Level;
         var started = DateTime.Now;
+        var seconds = Math.Max(_seconds(), 0.1);
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16.67) };
         _timer.Tick += (_, _) =>
         {
-            var t = Math.Clamp((DateTime.Now - started).TotalSeconds / Math.Max(Seconds, 0.1), 0, 1);
+            var t = Math.Clamp((DateTime.Now - started).TotalSeconds / seconds, 0, 1);
             var eased = t * t * (3 - (2 * t));
             Level = start + ((target - start) * eased);
             if (t >= 1) _timer?.Stop();

@@ -3,7 +3,8 @@
 //
 // Input 0 is the scene drawn so far (the bed under the water, underwater props), sampled at an offset for the wobble.
 // Input 1 is the water's field laid over the scene: red and green are the flow (0.5 is still), blue is the height of
-// the bed. Where the water level is above the bed there's water, as deep as the difference.
+// the bed. Input 2 is each pixel's water level (red) and wet line (green), from its body of water. Where the water level
+// is above the bed there's water, as deep as the difference.
 //
 // Besides the water itself it draws optional shoreline ripples: a web of light on the floor of the shallows along the
 // shore, fading out into the water. They stay on the water.
@@ -11,16 +12,18 @@
 // Splashes are rings spreading out from where something stepped or fell in: up to 8 at once, each (x, y) in map pixels,
 // its age in seconds (below 0 or past its life it's off) and its size (0.3 a footstep, 1 something dropped in).
 
-#define D2D_INPUT_COUNT 2
+#define D2D_INPUT_COUNT 3
 #define D2D_INPUT0_COMPLEX
 #define D2D_INPUT1_COMPLEX
+#define D2D_INPUT2_COMPLEX
 #define D2D_REQUIRES_SCENE_POSITION
 #include "d2d1effecthelpers.hlsli"
 
-// the clock, the water's surface and the line the ground is still wet up to (heights)
+// the clock, and how input 2's red (the water's surface) and green (the line the ground is still wet up to) turn back
+// into heights. Every body of water has its own level, so they're read per pixel
 float Time;
-float Level;
-float WetLevel;
+float LevelMin;
+float LevelRange;
 
 // how the field's numbers turn back into heights and speeds
 float BedMin;
@@ -220,8 +223,9 @@ D2D_PS_ENTRY(main)
     float2 scene = D2DGetScenePosition().xy;
     float4 here = D2DSampleInputAtOffset(0, float2(0, 0));
     float4 field = D2DSampleInputAtOffset(1, float2(0, 0));
+    float4 levels = D2DSampleInputAtOffset(2, float2(0, 0));
     float bed = BedMin + field.b * BedRange;
-    float depth = Level - bed;
+    float depth = LevelMin + levels.r * LevelRange - bed;
 
     // map pixels, so the pattern stays put in the world and scales with the map
     float2 p = (scene - Origin) / PixelScale;
@@ -229,7 +233,7 @@ D2D_PS_ENTRY(main)
     // above the water: ground the water has just left stays dark and wet for a while
     if (depth <= 0.0)
     {
-        float wet = WetDarkness * saturate((WetLevel - bed) / 0.04);
+        float wet = WetDarkness * saturate((LevelMin + levels.g * LevelRange - bed) / 0.04);
         return float4(here.rgb * (1.0 - wet), here.a);
     }
 

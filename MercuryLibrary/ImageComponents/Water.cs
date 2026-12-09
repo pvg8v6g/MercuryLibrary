@@ -17,7 +17,9 @@ namespace MercuryLibrary.ImageComponents;
 /// <param name="Bank">the height of the floor at the edge: it slopes from Floor up to Bank across the shore</param>
 /// <param name="Flow">which way and how fast it runs, map pixels a second (zero is still water)</param>
 /// <param name="Shore">how wide the sloping shore is, map pixels. Small for a channel between walls, wide for a beach</param>
-public sealed record WaterRegion(Rect Bounds, float Floor, float Bank, Vector2 Flow, float Shore = 32.0f);
+/// <param name="Body">the body of water it belongs to: regions with the same body share one level and fill and drain
+/// together (a canal and the lake it runs into, drawn as a few rectangles). None uses the water's own Level</param>
+public sealed record WaterRegion(Rect Bounds, float Floor, float Bank, Vector2 Flow, float Shore = 32.0f, string? Body = null);
 
 /// <summary>
 /// Water drawn from code. Put it in the canvas' Sprites like any picture, after the floor it covers (an underlayment
@@ -26,7 +28,9 @@ public sealed record WaterRegion(Rect Bounds, float Floor, float Bank, Vector2 F
 ///
 /// Give it regions (see <see cref="WaterRegion"/>) and a Level. Wherever the level is above the floor there's water, as
 /// deep as the difference, so raising or lowering Level fills or drains it, and changing Level a little every update
-/// lets the player watch the water go down. Ground the water has just left stays wet and dries over a few seconds.
+/// lets the player watch the water go down. Regions can be put in bodies of water, each with its own level (SetLevel):
+/// two canals in one room can drain separately, while a canal and its lake drawn as several rectangles drain together.
+/// Ground the water has just left stays wet and dries over a few seconds.
 /// The look comes from Style: the floor shows through tinted, brighter in the shallows and darker in the deep, bent by
 /// the swell, with optional shoreline ripples (ShowRipples) on the floor of the shallows; rivers carry their glints
 /// downstream. The ripples stay on the water and place themselves from its depth, so they follow the shore as the level
@@ -79,7 +83,26 @@ public class Water : PictureBox
     private float _maxFlow = 1.0f;
     private PixelShaderEffect? _effect;
     private double _lastSeconds = -1.0;
-    private float _wetLevel = float.NaN;
+
+    // which body each texel's water belongs to (-1 is dry land), each region's body, and the bodies' names (0 is the
+    // regions without one, which use Level)
+    private int[] _texelBody = [];
+    private int[] _regionBody = [];
+    private string[] _bodyNames = [string.Empty];
+    private float _dry;
+
+    // the levels bodies were given (one not in it uses Level) and their wet lines (a body not in it is wet to its level)
+    private readonly Dictionary<string, float> _bodyLevels = [];
+    private readonly Dictionary<string, float> _wetLevels = [];
+
+    // the surface and wet line at every texel, and the levels they were made from (rebuilt only when those change)
+    private float[] _levelTexels = [];
+    private float[] _wetTexels = [];
+    private float[] _builtLevels = [];
+    private float[] _builtWet = [];
+    private CanvasBitmap? _levelBitmap;
+    private CanvasDevice? _levelDevice;
+    private bool _levelBitmapDirty = true;
 
     #endregion
 
@@ -119,16 +142,17 @@ public class Water : PictureBox
         }
     }
 
-    // the height of the water's surface, in the regions' units
+    // the height of the water's surface, in the regions' units, for the regions without a body and any body not given
+    // a level of its own
     public float Level
     {
         get;
         set => SetField(ref field, value);
     }
 
-    // ground below this is wet. It follows Level up straight away and falls after it at DryRate, so ground the water has
-    // left dries from the top down
-    public float WetLevel => float.IsNaN(_wetLevel) ? Level : _wetLevel;
+    // ground below this is wet, for the regions without a body. It follows Level up straight away and falls after it at
+    // DryRate, so ground the water has left dries from the top down
+    public float WetLevel => WetLevelOf(null);
 
     // how fast wet ground dries, heights a second
     public float DryRate
@@ -158,7 +182,46 @@ public class Water : PictureBox
     #region Methods
 
     // all the ground dry at once, for a map just loaded or a level set without the player watching
-    public void DryOut() => _wetLevel = float.NaN;
+    public void DryOut()
+    {
+        lock (_lock) _wetLevels.Clear();
+    }
+
+    // the level of a body of water. None (or a body never given one) is Level
+    public float LevelOf(string? body)
+    {
+        lock (_lock) return !string.IsNullOrEmpty(body) && _bodyLevels.TryGetValue(body, out var level) ? level : Level;
+    }
+
+    // sets one body of water's level: every region in it fills or drains together. Change it a little every update to
+    // watch it go down. A body no region has yet is kept for when one does
+    public void SetLevel(string body, float level)
+    {
+        if (string.IsNullOrEmpty(body))
+        {
+            Level = level;
+            return;
+        }
+
+        lock (_lock) _bodyLevels[body] = level;
+    }
+
+    // forgets every body's own level, so they all use Level again
+    public void ClearLevels()
+    {
+        lock (_lock) _bodyLevels.Clear();
+    }
+
+    // the line a body's ground is wet up to
+    public float WetLevelOf(string? body)
+    {
+        lock (_lock)
+        {
+            var key = body ?? string.Empty;
+            var level = LevelOf(body);
+            return _wetLevels.TryGetValue(key, out var wet) ? Math.Max(wet, level) : level;
+        }
+    }
 
     // how deep the water is at a point (map pixels), in the regions' units. 0 or less is dry
     public float DepthAt(float x, float y)
@@ -166,7 +229,10 @@ public class Water : PictureBox
         lock (_lock)
         {
             BuildIfDirty();
-            return _bed.Length == 0 ? 0 : Level - Sample(_bed, x, y);
+            if (_bed.Length == 0) return 0;
+
+            UpdateLevelTexels();
+            return Sample(_levelTexels, x, y) - Sample(_bed, x, y);
         }
     }
 
@@ -211,6 +277,8 @@ public class Water : PictureBox
 
             var field = Field(scene.Device);
             if (field is null) return;
+            var levels = LevelBitmap(scene.Device);
+            if (levels is null) return;
 
             // the field stretched over the water's place on the scene, so the shader reads it pixel for pixel. Outside
             // it the floor is as high as it goes: dry
@@ -222,6 +290,17 @@ public class Water : PictureBox
                 ds.Blend = CanvasBlend.Copy;
                 var placed = new Rect(X, Y, _fieldTexelsX * TexelSize * ScaleX, _fieldTexelsY * TexelSize * ScaleY);
                 ds.DrawImage(field, placed, new Rect(0, 0, _fieldTexelsX, _fieldTexelsY), 1.0f, CanvasImageInterpolation.Linear);
+            }
+
+            // each pixel's surface and wet line, laid over the scene the same way. Outside it there's no water
+            using var levelTarget = new CanvasRenderTarget(sender, (float) screen.Width, (float) screen.Height, scene.Dpi,
+                DirectXPixelFormat.R16G16B16A16Float, CanvasAlphaMode.Premultiplied);
+            using (var ds = levelTarget.CreateDrawingSession())
+            {
+                ds.Clear(Color.FromArgb(255, 0, 0, 0));
+                ds.Blend = CanvasBlend.Copy;
+                var placed = new Rect(X, Y, _fieldTexelsX * TexelSize * ScaleX, _fieldTexelsY * TexelSize * ScaleY);
+                ds.DrawImage(levels, placed, new Rect(0, 0, _fieldTexelsX, _fieldTexelsY), 1.0f, CanvasImageInterpolation.Linear);
             }
 
             // the scene's edge stretched outward, so the wobble at the edge of the screen doesn't pull in emptiness
@@ -241,6 +320,10 @@ public class Water : PictureBox
             effect.Source2 = fieldBorder;
             effect.Source2Mapping = SamplerCoordinateMapping.Offset;
             effect.Source2Interpolation = CanvasImageInterpolation.Linear;
+            using var levelBorder = new BorderEffect { Source = levelTarget, ExtendX = CanvasEdgeBehavior.Clamp, ExtendY = CanvasEdgeBehavior.Clamp };
+            effect.Source3 = levelBorder;
+            effect.Source3Mapping = SamplerCoordinateMapping.Offset;
+            effect.Source3Interpolation = CanvasImageInterpolation.Linear;
             SetProperties(effect, style, seconds, dpiScale, pixelScale);
 
             try
@@ -260,6 +343,7 @@ public class Water : PictureBox
             {
                 effect.Source1 = null;
                 effect.Source2 = null;
+                effect.Source3 = null;
             }
         }
     }
@@ -270,8 +354,8 @@ public class Water : PictureBox
 
         // kept within a long repeat, so the clock's numbers stay small however long the game runs
         p["Time"] = (float) (seconds % 3000.0);
-        p["Level"] = Level;
-        p["WetLevel"] = WetLevel;
+        p["LevelMin"] = LevelMin;
+        p["LevelRange"] = LevelRange;
         p["BedMin"] = _bedMin;
         p["BedRange"] = _bedRange;
         p["MaxFlow"] = _maxFlow;
@@ -374,12 +458,80 @@ public class Water : PictureBox
         return drops;
     }
 
-    // the wet line follows the level up at once and falls after it slowly
+    // each body's wet line follows its level up at once and falls after it slowly
     private void UpdateWet(double seconds)
     {
         var elapsed = _lastSeconds < 0 ? 0 : Math.Max(0, seconds - _lastSeconds);
         _lastSeconds = seconds;
-        _wetLevel = Math.Max(Level, WetLevel - (float) (DryRate * elapsed));
+        foreach (var name in _bodyNames)
+        {
+            var body = name.Length == 0 ? null : name;
+            _wetLevels[name] = Math.Max(LevelOf(body), WetLevelOf(body) - (float) (DryRate * elapsed));
+        }
+    }
+
+    // levels are kept in the level picture between these, a little below the lowest floor and above the dry land
+    private float LevelMin => _bedMin - 1.0f;
+
+    private float LevelRange => Math.Max(_dry + 1.0f - LevelMin, 0.001f);
+
+    // every texel's surface and wet line from its body's, made again only when a body's level or wet line moved
+    private void UpdateLevelTexels()
+    {
+        if (_texelBody.Length == 0) return;
+
+        var count = _bodyNames.Length;
+        var levels = new float[count];
+        var wets = new float[count];
+        for (var b = 0; b < count; b++)
+        {
+            var body = _bodyNames[b].Length == 0 ? null : _bodyNames[b];
+            levels[b] = LevelOf(body);
+            wets[b] = WetLevelOf(body);
+        }
+
+        if (_levelTexels.Length == _texelBody.Length && levels.AsSpan().SequenceEqual(_builtLevels) && wets.AsSpan().SequenceEqual(_builtWet)) return;
+
+        _builtLevels = levels;
+        _builtWet = wets;
+        var level = new float[_texelBody.Length];
+        var wet = new float[_texelBody.Length];
+        for (var i = 0; i < level.Length; i++)
+        {
+            var b = _texelBody[i];
+            level[i] = b < 0 ? LevelMin : levels[b];
+            wet[i] = b < 0 ? LevelMin : wets[b];
+        }
+
+        // smoothed among the water texels, so where two bodies meet the surface steps over a few pixels, not a hard line
+        Soften(level, _texelBody, _fieldTexelsX, _fieldTexelsY, 2);
+        Soften(wet, _texelBody, _fieldTexelsX, _fieldTexelsY, 2);
+        _levelTexels = level;
+        _wetTexels = wet;
+        _levelBitmapDirty = true;
+    }
+
+    // the level picture: red the surface, green the wet line, both between LevelMin and LevelMin + LevelRange
+    private CanvasBitmap? LevelBitmap(CanvasDevice device)
+    {
+        UpdateLevelTexels();
+        if (_levelTexels.Length == 0) return null;
+        if (!_levelBitmapDirty && _levelBitmap is not null && ReferenceEquals(_levelDevice, device)) return _levelBitmap;
+
+        var values = new Half[_levelTexels.Length * 4];
+        for (var i = 0; i < _levelTexels.Length; i++)
+        {
+            values[(i * 4) + 0] = (Half) Math.Clamp((_levelTexels[i] - LevelMin) / LevelRange, 0, 1);
+            values[(i * 4) + 1] = (Half) Math.Clamp((_wetTexels[i] - LevelMin) / LevelRange, 0, 1);
+            values[(i * 4) + 3] = (Half) 1.0f;
+        }
+
+        _levelBitmap?.Dispose();
+        var pixels = MemoryMarshal.AsBytes(values.AsSpan()).ToArray();
+        _levelBitmap = CanvasBitmap.CreateFromBytes(device, pixels, _fieldTexelsX, _fieldTexelsY, DirectXPixelFormat.R16G16B16A16Float, 96, CanvasAlphaMode.Premultiplied);
+        _levelDevice = device;
+        _levelBitmapDirty = false;
+        return _levelBitmap;
     }
 
     private static byte[] ShaderCode()
@@ -435,6 +587,11 @@ public class Water : PictureBox
         _bed = [];
         _flowX = [];
         _flowY = [];
+        _texelBody = [];
+        _levelTexels = [];
+        _wetTexels = [];
+        _bodyNames = [string.Empty];
+        _regionBody = [];
         if (columns <= 0 || rows <= 0 || _regions.Count == 0) return;
 
         var count = columns * rows;
@@ -466,6 +623,27 @@ public class Water : PictureBox
         var distance = ShoreDistance(owner, columns, rows);
 
         var dry = _regions.Max(x => Math.Max(x.Bank, x.Floor)) + 1.0f;
+        _dry = dry;
+
+        // the bodies of water: 0 is the regions without one, the rest by name
+        List<string> names = [string.Empty];
+        _regionBody = new int[_regions.Count];
+        for (var r = 0; r < _regions.Count; r++)
+        {
+            var name = _regions[r].Body ?? string.Empty;
+            var index = names.IndexOf(name);
+            if (index < 0)
+            {
+                names.Add(name);
+                index = names.Count - 1;
+            }
+
+            _regionBody[r] = index;
+        }
+
+        _bodyNames = [.. names];
+        _texelBody = new int[count];
+        for (var i = 0; i < count; i++) _texelBody[i] = owner[i] < 0 ? -1 : _regionBody[owner[i]];
         var bed = new float[count];
         var flowX = new float[count];
         var flowY = new float[count];
