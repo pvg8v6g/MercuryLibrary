@@ -105,9 +105,6 @@ public class WaterViewModel : PropertyChangedUpdater
         Sprites.Add(new PictureBox { ImagePath = "Graphics/water_floor.png" });
         Sprites.Add(_water);
         Sprites.Add(_ground);
-
-        // the foam laps over the ground, so it goes after it
-        Sprites.Add(_water.FoamLayer);
     }
 
     // eases the level to the target over the chosen seconds, so you can watch it drain or fill

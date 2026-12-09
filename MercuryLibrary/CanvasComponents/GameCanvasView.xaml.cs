@@ -509,13 +509,6 @@ public sealed partial class GameCanvasView
                                 continue;
                             }
 
-                            // a water's foam laps over the ground drawn before it
-                            if (sprite is WaterFoam waterFoam)
-                            {
-                                waterFoam.Water.DrawFoam(sender, accumulator, seconds);
-                                continue;
-                            }
-
                             // a distortion bends everything drawn before it
                             if (sprite is Distortion distortion)
                             {

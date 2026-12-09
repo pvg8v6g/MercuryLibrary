@@ -44,7 +44,7 @@
                 <CheckBox Content="Ripples of light in the shallows"
                           IsChecked="{x:Bind ViewModel.ShowRipples, Mode=TwoWay}" />
 
-                <CheckBox Content="Foam along the waterline"
+                <CheckBox Content="Ripples lapping at the waterline"
                           IsChecked="{x:Bind ViewModel.ShowFoam, Mode=TwoWay}" />
 
                 <CheckBox Content="Show the ground over the water"

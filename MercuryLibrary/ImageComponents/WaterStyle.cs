@@ -10,8 +10,8 @@ namespace MercuryLibrary.ImageComponents;
 ///   the floor, tinted (Tint), brighter in the clear shallows (ShoreBrightness, fading out by ShoreReach),
 ///   then a band with more contrast and its own tint (BandStart to BandEnd, BandContrast, BandTint),
 ///   then falling away into DeepColor (DeepStart to DeepEnd), with Murk hiding the floor even in the shallows,
-///   with ripples of light on the floor of the shallows (RippleColor), the surface's own light added on top
-///   (SurfaceColor, glints in GlintColor), and froth along the waterline (FoamColor) drawn by the water's foam layer.
+///   with ripples of light on the floor of the shallows (RippleColor), soft lines of light lapping in toward the
+///   waterline (FoamColor), and the surface's own light added on top (SurfaceColor, glints in GlintColor).
 /// Ripples and foam are optional: switch them off on the water (ShowRipples, ShowFoam) or set their strength to 0.
 /// </summary>
 public sealed record WaterStyle
@@ -144,12 +144,11 @@ public sealed record WaterStyle
     public float WaveSize { get; init; } = 44.0f;
     public float Wobble { get; init; } = 2.5f;
 
-    // the froth along the waterline (added light, like the old Foam frames): its colour, how strong it is, how far out
-    // over the water it reaches and how far up onto the land, in map pixels
+    // the lines of light lapping in toward the waterline (added light), how strong they are and how far out over the
+    // water they reach, in map pixels. Only ever on the water
     public Vector3 FoamColor { get; init; } = new(0.595f, 0.634f, 0.647f);
     public float FoamStrength { get; init; } = 0.45f;
     public float FoamWidth { get; init; } = 40.0f;
-    public float FoamReach { get; init; } = 10.0f;
 
     // the speed (map pixels a second) water runs choppy at
     public float RapidsSpeed { get; init; } = 70.0f;

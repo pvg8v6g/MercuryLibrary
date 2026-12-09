@@ -5,17 +5,14 @@
 // Input 1 is the water's field laid over the scene: red and green are the flow (0.5 is still), blue is the height of
 // the bed. Where the water level is above the bed there's water, as deep as the difference.
 //
-// It runs in two stages. Stage 0 draws the water over its floor, with the ripples of light on the floor of the shallows.
-// Stage 1 runs later, over the ground, and adds only the foam along the waterline, so the foam laps over the sand.
+// Besides the water itself it draws two optional touches: ripples of light on the floor of the shallows, and soft lines
+// of light lapping in toward the waterline (the shore ripples, called foam in the settings). Both stay on the water.
 
 #define D2D_INPUT_COUNT 2
 #define D2D_INPUT0_COMPLEX
 #define D2D_INPUT1_COMPLEX
 #define D2D_REQUIRES_SCENE_POSITION
 #include "d2d1effecthelpers.hlsli"
-
-// 0 the water, 1 the foam over the ground
-float Stage;
 
 // the clock, the water's surface and the line the ground is still wet up to (heights)
 float Time;
@@ -56,7 +53,6 @@ float Wobble;
 float3 FoamColor;
 float FoamStrength;
 float FoamWidth;
-float FoamReach;
 float RapidsSpeed;
 float WetDarkness;
 float EdgeSoftness;
@@ -142,21 +138,6 @@ float ripples(float2 p)
     return pow(exp(-edge / 3.2) + exp(-edge / 10.0) * 0.3, 1.3);
 }
 
-// soft froth full of small round holes, churning in place (the same recipe as the island's old Foam frames), 0 to 1
-float froth(float2 p)
-{
-    float turn = Time * 6.2831853 / 4.0;
-    float c = cos(turn);
-    float s = sin(turn);
-    float body = turning(p, 26.0, 1.3, 8.7, c, s);
-    float holes = turning(p, 6.0, 3.1, 5.9, c, s);
-    float patch = turning(p, 60.0, 2.2, 6.6, c, s);
-    float v = smoothstep(-0.4, 0.9, 0.7 * body + 0.5 * patch);
-    v *= 1.0 - 0.75 * smoothstep(0.2, 1.1, holes);
-    float specks = smoothstep(1.6, 2.4, -holes) * 0.35 * v;
-    return saturate(v * 0.8 + specks);
-}
-
 struct Surface
 {
     float2 slope;
@@ -191,28 +172,6 @@ D2D_PS_ENTRY(main)
 
     // map pixels, so the pattern stays put in the world and scales with the map
     float2 p = (scene - Origin) / PixelScale;
-
-    // the foam stage: froth along the waterline, laid over the ground so it laps onto the sand
-    if (Stage > 0.5)
-    {
-        // how far this pixel is from the waterline, in map pixels (negative on the land side): the depth over how fast
-        // the floor rises, measured across 16 map pixels so it's smooth
-        float reach = 8.0 * PixelScale;
-        float rx = D2DSampleInputAtOffset(1, float2(reach, 0)).b - D2DSampleInputAtOffset(1, float2(-reach, 0)).b;
-        float ry = D2DSampleInputAtOffset(1, float2(0, reach)).b - D2DSampleInputAtOffset(1, float2(0, -reach)).b;
-        float rise = length(float2(rx, ry)) * BedRange / 16.0;
-        float fromShore = depth / max(rise, 0.0001);
-
-        float lap = 3.0 * sin(Time * 1.3 + p.x * 0.031 + p.y * 0.017);
-        float x = fromShore + lap;
-        // feathered both ways: strongest right at the waterline, thinning out gently over the water and onto the land
-        float fade = saturate(1.0 - x / FoamWidth);
-        float band = smoothstep(-FoamReach, 0.0, x) * fade * fade;
-
-        // none on dry ground that rises steeply: that's the end of the water's area or a wall, not a shore
-        band *= depth > 0.0 ? 1.0 : 1.0 - smoothstep(0.08, 0.14, rise);
-        return float4(here.rgb + FoamColor * froth(p) * band * FoamStrength, here.a);
-    }
 
     // above the water: ground the water has just left stays dark and wet for a while
     if (depth <= 0.0)
@@ -262,6 +221,23 @@ D2D_PS_ENTRY(main)
     {
         float shallows = 1.0 - smoothstep(0.35, 0.8, d);
         col += RippleColor * ripples(p + bend / PixelScale) * shallows * RippleStrength;
+    }
+
+    // soft lines of light lapping in toward the waterline, faded in at the waterline itself and thinning out over the
+    // water. The distance from the waterline is the depth over how fast the floor rises, measured across 16 map pixels
+    if (FoamStrength > 0.0)
+    {
+        float reach = 8.0 * PixelScale;
+        float rx = D2DSampleInputAtOffset(1, float2(reach, 0)).b - D2DSampleInputAtOffset(1, float2(-reach, 0)).b;
+        float ry = D2DSampleInputAtOffset(1, float2(0, reach)).b - D2DSampleInputAtOffset(1, float2(0, -reach)).b;
+        float rise = length(float2(rx, ry)) * BedRange / 16.0;
+        float fromShore = depth / max(rise, 0.0001);
+
+        float fade = saturate(1.0 - fromShore / FoamWidth);
+        float x = fromShore + (noise(p / 18.0 + Time * 0.2) - 0.5) * 6.0;
+        float lines = pow(0.5 + 0.5 * cos(x * 6.2831853 / 9.0 + Time * 2.2), 4.0);
+        float broken = 0.4 + 0.6 * smoothstep(0.25, 0.75, noise(p / 14.0 + float2(Time * 0.3, 0.0)));
+        col += FoamColor * lines * broken * smoothstep(0.0, 6.0, fromShore) * fade * fade * FoamStrength;
     }
 
     // the surface's own light, laid on like the old Linear Dodge frames
