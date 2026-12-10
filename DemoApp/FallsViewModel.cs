@@ -117,7 +117,7 @@ public class FallsViewModel : PropertyChangedUpdater
         {
             if (SetField(ref field, value)) _falls.Mist.PuffSize = (float) value;
         }
-    } = 54;
+    } = 148;
 
     // how high a puff climbs over its life
     public double MistRise

@@ -112,7 +112,7 @@ public class Waterfall : PictureBox
         Color = Color.FromArgb(255, 249, 255, 255),
         Density = 0.1f,
         Puffs = 114,
-        PuffSize = 54.0f,
+        PuffSize = 148.0f,
         Radius = 16.0f,
         Squash = 0.5f,
         Rise = 75.0f,
