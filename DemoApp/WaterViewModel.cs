@@ -120,6 +120,16 @@ public class WaterViewModel : PropertyChangedUpdater
         }
     }
 
+    // splashes make real waves instead of drawn rings
+    public bool RealSplashes
+    {
+        get;
+        set
+        {
+            if (SetField(ref field, value)) _water.RealSplashes = value;
+        }
+    }
+
     // a stone dropped somewhere in the lake, as big as the splash size
     public RelayCommand DropStoneCommand => new(() => _water.Splash(560 + Random.Shared.Next(260), 520 + Random.Shared.Next(110), (float) SplashSize));
 

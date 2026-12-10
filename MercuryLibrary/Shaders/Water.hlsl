@@ -12,10 +12,11 @@
 // Splashes are rings spreading out from where something stepped or fell in: up to 8 at once, each (x, y) in map pixels,
 // its age in seconds (below 0 or past its life it's off) and its size (0.3 a footstep, 1 something dropped in).
 
-#define D2D_INPUT_COUNT 3
+#define D2D_INPUT_COUNT 4
 #define D2D_INPUT0_COMPLEX
 #define D2D_INPUT1_COMPLEX
 #define D2D_INPUT2_COMPLEX
+#define D2D_INPUT3_COMPLEX
 #define D2D_REQUIRES_SCENE_POSITION
 #include "d2d1effecthelpers.hlsli"
 
@@ -83,6 +84,11 @@ float4 ContactMove0;
 float4 ContactMove1;
 float4 ContactMove2;
 float4 ContactMove3;
+
+// the real waves (input 3's red is 0.5 plus a sixteenth of the surface's height): on while they move, and how far apart
+// their cells are on the scene
+float WaveOn;
+float WaveCell;
 
 float hash(float2 p)
 {
@@ -345,6 +351,24 @@ D2D_PS_ENTRY(main)
         float churn = smoothstep(0.42, 0.8, boil) * (0.55 + 0.45 * noise(p / 6.0 + Time * 1.8));
         aerate += churn * 0.8 * rough;
     }
+    // the real waves (a waterfall pouring in, things dropped in): the surface's own slope bends the floor and shades it,
+    // like the swell does
+    if (WaveOn > 0.0)
+    {
+        float hl = D2DSampleInputAtOffset(3, float2(-WaveCell, 0)).r;
+        float hr = D2DSampleInputAtOffset(3, float2(WaveCell, 0)).r;
+        float hu = D2DSampleInputAtOffset(3, float2(0, -WaveCell)).r;
+        float hd = D2DSampleInputAtOffset(3, float2(0, WaveCell)).r;
+        // height per map pixel (the picture holds a sixteenth of the height, measured two cells apart)
+        float2 grad = float2(hr - hl, hd - hu) * 16.0 / 4.0;
+        slope += grad * 8.4;
+        rings.z += dot(grad, float2(0.6, 0.8)) * 3.6;
+
+        // a hollow in the water looks darker (you're looking down into it) and raised water lighter
+        float lift = (D2DSampleInputAtOffset(3, float2(0, 0)).r - 0.5) * 16.0;
+        rings.z += clamp(lift * 0.09, -0.55, 0.3);
+    }
+
     slope = clamp(slope + rings.xy * 1.8, -2.5, 2.5);
 
     float cover = smoothstep(0.0, EdgeSoftness, depth);

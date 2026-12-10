@@ -44,6 +44,7 @@ public class FallsViewModel : PropertyChangedUpdater
 
     public FallsViewModel()
     {
+        _falls.ChopInto = _water;
         _water.SetLevel("Upper", 0.85f);
         _water.SetLevel("Pool", -0.15f);
         BuildRegions();
@@ -189,7 +190,7 @@ public class FallsViewModel : PropertyChangedUpdater
             new WaterRegion(new Rect(404, 0, 202, 190), 0.35f, 1.0f, new Vector2(0, Math.Min(50.0f, speed)), 22, "Upper"),
             new WaterRegion(new Rect(404, 170, 202, 160), 0.45f, 1.0f, new Vector2(0, speed), 22, "Upper", rough),
             // the pool at the foot of the wall (it reaches under the wall too) and the stream draining it east
-            new WaterRegion(new Rect(296, 400, 428, 270), -1.6f, 0.0f, new Vector2(12, 6), 50, "Pool"),
+            new WaterRegion(new Rect(296, 400, 428, 270), -0.8f, 0.0f, new Vector2(12, 6), 50, "Pool"),
             new WaterRegion(new Rect(640, 556, 368, 98), -0.7f, 0.0f, new Vector2(70, 0), 26, "Pool")
         ];
     }

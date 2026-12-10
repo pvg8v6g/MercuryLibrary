@@ -70,6 +70,8 @@
                 <TextBlock Text="Splash Size" />
                 <Slider Minimum="0.2" Maximum="2.5" StepFrequency="0.1"
                         Value="{x:Bind ViewModel.SplashSize, Mode=TwoWay}" />
+                <CheckBox Content="Real waves (instead of drawn rings)"
+                          IsChecked="{x:Bind ViewModel.RealSplashes, Mode=TwoWay}" />
                 <Button Content="Drop a stone in the lake"
                         HorizontalAlignment="Stretch"
                         Command="{x:Bind ViewModel.DropStoneCommand}" />

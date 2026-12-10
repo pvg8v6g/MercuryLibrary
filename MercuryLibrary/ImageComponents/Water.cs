@@ -84,6 +84,7 @@ public class Water : PictureBox
     private float[] _rough = [];
     private readonly List<SplashState> _splashes = [];
     private readonly Dictionary<object, ContactState> _contacts = [];
+    private readonly Dictionary<object, ChopState> _chops = [];
     private readonly Random _random = new();
     private int _fieldTexelsX;
     private int _fieldTexelsY;
@@ -110,6 +111,16 @@ public class Water : PictureBox
     private float[] _builtLevels = [];
     private float[] _builtWet = [];
     private CanvasBitmap? _levelBitmap;
+
+    // the real waves, which cells of them are water (rebuilt when the levels change), and their picture for the shader
+    private readonly WaterWaves _waves = new();
+    private int _levelVersion;
+    private int _wavesVersion = -1;
+    private float _wavesWidth = -1;
+    private float _wavesHeight = -1;
+    private bool _wavesMoving;
+    private CanvasBitmap? _waveBitmap;
+    private CanvasDevice? _waveDevice;
     private CanvasDevice? _levelDevice;
     private bool _levelBitmapDirty = true;
 
@@ -182,6 +193,14 @@ public class Water : PictureBox
         get;
         set => SetField(ref field, value);
     } = true;
+
+    // splashes make real waves instead of drawn rings: the water is pushed down where something lands and springs back,
+    // and the waves it sends out travel, bounce off each other and die away at the shores. Drops still fly
+    public bool RealSplashes
+    {
+        get;
+        set => SetField(ref field, value);
+    }
 
     // the drops big splashes throw up. Put it in the Sprites over the characters, so drops landing on the bank show
     public WaterSpray Spray => field ??= new WaterSpray(this);
@@ -275,7 +294,13 @@ public class Water : PictureBox
         {
             if (_splashes.Count >= SplashSlots) _splashes.RemoveAt(0);
             // the rings drift with the current, a river carries them downstream
-            var splash = new SplashState(x, y, size, new Vector2(Sample(_flowX, x, y), Sample(_flowY, x, y)) * 0.8f);
+            var splash = new SplashState(x, y, size, new Vector2(Sample(_flowX, x, y), Sample(_flowY, x, y)) * 0.8f)
+            {
+                Rings = !RealSplashes
+            };
+            if (RealSplashes) PrepareWaves();
+            // the water is pressed into a bowl as it goes in, which then collapses into the waves
+            if (RealSplashes) _waves.Strike(x, y, 5.0f + (8.0f * size), 5.6f * size, 0.14f + (0.06f * size));
             if (size >= DropSize) AddDrops(splash);
             _splashes.Add(splash);
         }
@@ -313,6 +338,52 @@ public class Water : PictureBox
         lock (_lock) _contacts.Remove(key);
     }
 
+    /// <summary>
+    /// Something falling into the water at a point (map pixels): over `seconds` it presses a bowl into the surface,
+    /// `radius` across and `depth` deep in the middle (5 is about a stone), then the hollow collapses and real waves come
+    /// out of it that travel, cross other waves and die away at the shores. Nothing happens where it's dry.
+    /// </summary>
+    public void Push(float x, float y, float radius, float depth, float seconds = 0.2f)
+    {
+        if (DepthAt(x, y) <= 0) return;
+
+        lock (_lock)
+        {
+            PrepareWaves();
+            _waves.Strike(x, y, radius, depth, seconds);
+        }
+    }
+
+    /// <summary>
+    /// Water pouring into this water (map pixels), such as a waterfall landing: the middle of the line it lands on, how
+    /// wide it is and how hard it comes down (0 to 1). Every moment it shoves the surface down in uneven spots along that
+    /// line, so the water heaves there in real waves that spread out, run into each other and calm as they cross the
+    /// water. Call it every frame with the same key (a Waterfall does it for you through ChopInto), or RemoveChop; one
+    /// not updated for half a second goes by itself.
+    /// </summary>
+    public void SetChop(object key, float x, float y, float width, float strength = 1.0f)
+    {
+        lock (_lock)
+        {
+            if (!_chops.TryGetValue(key, out var chop))
+            {
+                chop = new ChopState();
+                _chops[key] = chop;
+            }
+
+            chop.X = x;
+            chop.Y = y;
+            chop.Width = Math.Max(width, 1.0f);
+            chop.Strength = Math.Clamp(strength, 0.0f, 1.0f);
+            chop.Touched = Environment.TickCount64;
+        }
+    }
+
+    public void RemoveChop(object key)
+    {
+        lock (_lock) _chops.Remove(key);
+    }
+
     #endregion
 
     #region Drawing
@@ -326,6 +397,7 @@ public class Water : PictureBox
             UpdateSplashes(seconds);
             UpdateContacts(seconds);
             if (_regions.Count == 0 || Width <= 0 || Height <= 0 || ScaleX <= 0 || ScaleY <= 0) return;
+            UpdateWaves(seconds);
 
             var screen = new Rect(0, 0, scene.Size.Width, scene.Size.Height);
             var full = new Rect(X, Y, Width * ScaleX, Height * ScaleY);
@@ -361,6 +433,21 @@ public class Water : PictureBox
                 ds.DrawImage(levels, placed, new Rect(0, 0, _fieldTexelsX, _fieldTexelsY), 1.0f, CanvasImageInterpolation.Linear);
             }
 
+            // the waves' heights laid over the scene the same way (flat outside them, and while the water is still)
+            using var waveTarget = new CanvasRenderTarget(sender, (float) screen.Width, (float) screen.Height, scene.Dpi,
+                DirectXPixelFormat.R16G16B16A16Float, CanvasAlphaMode.Premultiplied);
+            using (var ds = waveTarget.CreateDrawingSession())
+            {
+                ds.Clear(Color.FromArgb(255, 128, 0, 0));
+                var waves = _wavesMoving ? WaveBitmap(scene.Device) : null;
+                if (waves is not null)
+                {
+                    ds.Blend = CanvasBlend.Copy;
+                    var placed = new Rect(X, Y, _waves.Columns * WaterWaves.Cell * ScaleX, _waves.Rows * WaterWaves.Cell * ScaleY);
+                    ds.DrawImage(waves, placed, new Rect(0, 0, _waves.Columns, _waves.Rows), 1.0f, CanvasImageInterpolation.Linear);
+                }
+            }
+
             // the scene's edge stretched outward, so the wobble at the edge of the screen doesn't pull in emptiness
             using var border = new BorderEffect { Source = scene, ExtendX = CanvasEdgeBehavior.Clamp, ExtendY = CanvasEdgeBehavior.Clamp };
             var dpiScale = scene.Dpi / 96.0f;
@@ -382,6 +469,10 @@ public class Water : PictureBox
             effect.Source3 = levelBorder;
             effect.Source3Mapping = SamplerCoordinateMapping.Offset;
             effect.Source3Interpolation = CanvasImageInterpolation.Linear;
+            using var waveBorder = new BorderEffect { Source = waveTarget, ExtendX = CanvasEdgeBehavior.Clamp, ExtendY = CanvasEdgeBehavior.Clamp };
+            effect.Source4 = waveBorder;
+            effect.Source4Mapping = SamplerCoordinateMapping.Offset;
+            effect.Source4Interpolation = CanvasImageInterpolation.Linear;
             SetProperties(effect, style, seconds, dpiScale, pixelScale);
 
             try
@@ -402,6 +493,7 @@ public class Water : PictureBox
                 effect.Source1 = null;
                 effect.Source2 = null;
                 effect.Source3 = null;
+                effect.Source4 = null;
             }
         }
     }
@@ -466,11 +558,15 @@ public class Water : PictureBox
             p[$"ContactMove{i}"] = new Vector4(contact.Velocity.X, contact.Velocity.Y, 0, 0);
         }
 
+        // the real waves: on while anything is moving, one cell apart on the scene
+        p["WaveOn"] = _wavesMoving ? 1.0f : 0.0f;
+        p["WaveCell"] = WaterWaves.Cell * pixelScale;
+
         // empty slots are given an age below zero, which the shader skips
         for (var i = 0; i < SplashSlots; i++)
         {
             var splash = i < _splashes.Count ? _splashes[i] : null;
-            p[$"Splash{i}"] = splash is null
+            p[$"Splash{i}"] = splash is null || !splash.Rings
                 ? new Vector4(0, 0, -1, 0)
                 : RingSlot(splash, (float) (seconds - splash.Start));
         }
@@ -501,6 +597,84 @@ public class Water : PictureBox
             contact.LastY = contact.Y;
             contact.LastSeconds = seconds;
         }
+    }
+
+    // the waves' grid matches the water's size, and knows which cells are water at the current levels
+    private void PrepareWaves()
+    {
+        BuildIfDirty();
+        UpdateLevelTexels();
+        if (_wavesWidth != Width || _wavesHeight != Height)
+        {
+            _waves.Resize(Width, Height);
+            _wavesWidth = Width;
+            _wavesHeight = Height;
+            _wavesVersion = -1;
+        }
+
+        if (_wavesVersion == _levelVersion || _levelTexels.Length == 0) return;
+
+        _waves.SetWet((x, y) =>
+        {
+            var tx = Math.Clamp((int) (x / TexelSize), 0, _fieldTexelsX - 1);
+            var ty = Math.Clamp((int) (y / TexelSize), 0, _fieldTexelsY - 1);
+            var i = (ty * _fieldTexelsX) + tx;
+            return _levelTexels[i] - _bed[i] > 0.02f;
+        });
+        _wavesVersion = _levelVersion;
+    }
+
+    // steps the waves on, with every pouring falls shoving the water where it lands
+    private void UpdateWaves(double seconds)
+    {
+        var now = Environment.TickCount64;
+        foreach (var key in _chops.Where(x => now - x.Value.Touched > 500).Select(x => x.Key).ToList()) _chops.Remove(key);
+        var pouring = _chops.Values.Where(x => x.Strength > 0).ToList();
+        if (pouring.Count == 0 && !_waves.Moving)
+        {
+            _wavesMoving = false;
+            return;
+        }
+
+        PrepareWaves();
+        _wavesMoving = _waves.Update(seconds, pouring.Count == 0 ? null : () => PourIn(pouring));
+    }
+
+    // a step of water landing: uneven shoves along each line, more and harder the more water there is
+    private void PourIn(List<ChopState> pouring)
+    {
+        foreach (var chop in pouring)
+        {
+            var count = Math.Max(1, (int) MathF.Round(chop.Width / WaterWaves.Cell * 0.12f * chop.Strength));
+            for (var k = 0; k < count; k++)
+            {
+                var x = chop.X + (((float) _random.NextDouble() - 0.5f) * chop.Width);
+                var spread = ((float) _random.NextDouble() + (float) _random.NextDouble() - 1.0f) * 3.0f;
+                var radius = WaterWaves.Cell * (1.0f + (1.5f * (float) _random.NextDouble()));
+                var amount = (0.25f + (0.5f * (float) _random.NextDouble())) * chop.Strength * 0.45f;
+                _waves.Shove(x, chop.Y + spread, radius, amount);
+            }
+        }
+    }
+
+    // the waves' heights as a picture, one pixel a cell, updated every frame they move
+    private CanvasBitmap WaveBitmap(CanvasDevice device)
+    {
+        var bytes = _waves.Pixels();
+        if (_waveBitmap is null || !ReferenceEquals(_waveDevice, device) ||
+            (int) _waveBitmap.SizeInPixels.Width != _waves.Columns || (int) _waveBitmap.SizeInPixels.Height != _waves.Rows)
+        {
+            _waveBitmap?.Dispose();
+            _waveBitmap = CanvasBitmap.CreateFromBytes(device, bytes, _waves.Columns, _waves.Rows,
+                DirectXPixelFormat.R16G16B16A16Float, 96, CanvasAlphaMode.Premultiplied);
+            _waveDevice = device;
+        }
+        else
+        {
+            _waveBitmap.SetPixelBytes(bytes);
+        }
+
+        return _waveBitmap;
     }
 
     private static Vector4 RingSlot(SplashState splash, float age)
@@ -614,6 +788,7 @@ public class Water : PictureBox
         _levelTexels = level;
         _wetTexels = wet;
         _levelBitmapDirty = true;
+        _levelVersion++;
     }
 
     // the level picture: red the surface, green the wet line, both between LevelMin and LevelMin + LevelRange; blue
@@ -941,6 +1116,15 @@ public class Water : PictureBox
     #region Types
 
     // one splash: where, how big, when it started on the canvas' clock (NaN until it's first drawn) and its drops
+    private sealed class ChopState
+    {
+        public float X { get; set; }
+        public float Y { get; set; }
+        public float Width { get; set; }
+        public float Strength { get; set; }
+        public long Touched { get; set; }
+    }
+
     private sealed class ContactState
     {
         public float X { get; set; }
@@ -964,6 +1148,9 @@ public class Water : PictureBox
         public float Size => size;
 
         public double Start { get; set; } = double.NaN;
+
+        // whether it draws rings (off when it made real waves instead)
+        public bool Rings { get; init; } = true;
 
         // seconds its rings last (the shader's ring life)
         public float Life => 1.1f + (0.7f * size);

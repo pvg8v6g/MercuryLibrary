@@ -14,7 +14,8 @@ namespace MercuryLibrary.ImageComponents;
 ///
 /// The sheet shows the wet rock through it, bent by the water, with streaks of light running down, a glassy lip where it
 /// curls over the edge, ragged sides and thin places that break up toward the bottom, and a foot that fades into the
-/// water below. Put Mist in the Sprites over the characters for the spray rising off the foot.
+/// water below. Give it the Water below as ChopInto and that water heaves in real waves where it lands. Put Mist in the Sprites
+/// over the characters for the spray rising off the foot.
 /// </summary>
 public class Waterfall : PictureBox
 {
@@ -60,6 +61,21 @@ public class Waterfall : PictureBox
         set => SetField(ref field, value);
     } = 12.0f;
 
+    // how bright the line is where the water rolls over the edge (it feathers up into the river and down the falls)
+    public float LipBrightness
+    {
+        get;
+        set => SetField(ref field, value);
+    } = 0.6f;
+
+    // how far up the river above the edge the water is drawn running into the falls, smoother and faster as it nears
+    // the edge, map pixels
+    public float Approach
+    {
+        get;
+        set => SetField(ref field, value);
+    } = 14.0f;
+
     // how tall the foot is, where the sheet fades into the water below, map pixels. Let the falls reach this far into
     // the water below, so it meets the water
     public float Foot
@@ -81,12 +97,27 @@ public class Waterfall : PictureBox
         set => SetField(ref field, value);
     } = new(0.50f, 0.58f, 0.58f);
 
-    // 0 to 1, how much of it is drawn (a trickle to a torrent, or turning it off and on when a sluice opens)
+    // 0 to 1, how much water comes over (a trickle to a torrent, or turning it off and on when a sluice opens). A full
+    // falls is one sheet; less splits it into ribbons pouring over the low points of the edge, narrowing as they fall
+    // but always reaching the bottom. Each ribbon stays solid: less water covers less, it isn't fainter
     public float Strength
     {
         get;
         set => SetField(ref field, value);
     } = 1.0f;
+
+    // the water it comes down into: the falling water keeps shoving its surface where it lands, across the falls' width,
+    // so it heaves in real waves that spread out and calm as they cross it, harder the more water comes over
+    public Water? ChopInto
+    {
+        get;
+        set
+        {
+            if (ReferenceEquals(field, value)) return;
+            field?.RemoveChop(this);
+            SetField(ref field, value);
+        }
+    }
 
     // how wide the mist rises from, times the falls' width
     public float MistSpread
@@ -133,11 +164,12 @@ public class Waterfall : PictureBox
         var wide = Width * scale;
         var tall = Height * scale;
         PlaceMist(wide, tall, scale, strength, seconds);
+        PlaceChop(wide, tall, scale, strength);
         if (strength <= 0 || Width <= 0 || Height <= 0) return;
 
         // a little to each side, for the sheet spreading as it falls
         var screen = new Rect(0, 0, scene.Size.Width, scene.Size.Height);
-        var area = new Rect(X - (8 * scale), Y, wide + (16 * scale), tall);
+        var area = new Rect(X - (8 * scale), Y - (Approach * scale), wide + (16 * scale), tall + (Approach * scale));
         area.Intersect(screen);
         if (area.IsEmpty || area.Width < 1 || area.Height < 1) return;
 
@@ -158,6 +190,8 @@ public class Waterfall : PictureBox
         p["Speed"] = Speed;
         p["Lip"] = Math.Max(Lip, 0.5f);
         p["Foot"] = Math.Max(Foot, 0.5f);
+        p["Approach"] = Math.Max(Approach, 0.0f);
+        p["LipBrightness"] = Math.Max(LipBrightness, 0.0f);
         p["SheetColor"] = SheetColor;
         p["StreakColor"] = StreakColor;
         p["Strength"] = strength;
@@ -192,6 +226,22 @@ public class Waterfall : PictureBox
         mist.SourceWidth = wide * Math.Max(MistSpread, 0.0f);
         mist.Age = (float) (seconds % 100000.0);
         mist.Opacity = strength;
+    }
+
+    // the water below turns choppy where the falls lands, in its own map pixels
+    private void PlaceChop(float wide, float tall, float scale, float strength)
+    {
+        var water = ChopInto;
+        if (water is null) return;
+        if (strength <= 0 || water.ScaleX <= 0 || water.ScaleY <= 0)
+        {
+            water.RemoveChop(this);
+            return;
+        }
+
+        var x = (X + (wide / 2.0f) - water.X) / water.ScaleX;
+        var y = (Y + tall - (Foot * scale * 0.5f) - water.Y) / water.ScaleY;
+        water.SetChop(this, x, y, wide / water.ScaleX, strength);
     }
 
     private static byte[] ShaderCode()
