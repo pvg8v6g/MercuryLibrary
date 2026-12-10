@@ -129,6 +129,44 @@ public class PictureBox : PropertyChangedUpdater
         set => SetField(ref field, value);
     }
 
+    // a line across the picture where it meets a water's surface, in the picture's own pixels down from the top of its
+    // viewport, at the front of the body (its middle). WaterlineSide says which part shows: Above for someone wading
+    // (their legs are hidden), Below for a copy of them put before the Water in the sprites, so the water tints and bends
+    // the legs like the rest of the floor. Null shows the whole picture
+    public float? Waterline
+    {
+        get;
+        set => SetField(ref field, value);
+    }
+
+    public WaterlineSide WaterlineSide
+    {
+        get;
+        set => SetField(ref field, value);
+    }
+
+    // how many of the picture's pixels the cut at the waterline fades across, so it isn't a hard edge
+    public float WaterlineSoftness
+    {
+        get;
+        set => SetField(ref field, value);
+    } = 2.0f;
+
+    // the water rings the body rather than cutting it straight across: over the middle WaterlineWidth pixels the line
+    // curves like the front of that ring, WaterlineCurve pixels higher at its sides than in the middle. Match them to
+    // the Water's contact (its width, and its height there) so the line meets the water's rim
+    public float WaterlineWidth
+    {
+        get;
+        set => SetField(ref field, value);
+    } = 20.0f;
+
+    public float WaterlineCurve
+    {
+        get;
+        set => SetField(ref field, value);
+    } = 5.0f;
+
     // a light (a lamp's glow): with a LightMap in the sprites it pushes back the light map's darkness, and only its
     // glow is drawn where it is in the list. With none it's drawn like any picture
     public bool IsLight

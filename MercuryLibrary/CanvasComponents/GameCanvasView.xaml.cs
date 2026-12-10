@@ -762,6 +762,55 @@ public sealed partial class GameCanvasView
         return cut;
     }
 
+    // the picture cut across at a waterline: fully shown on one side, hidden on the other, fading over the softness
+    // the picture cut across where it meets the water: fully shown on one side, hidden on the other, fading over the
+    // softness. Across the middle WaterlineWidth the line follows the front of the ring the water makes around a body,
+    // lowest in the middle (nearest the viewer) and WaterlineCurve higher at its sides
+    private static ICanvasImage CutAtWaterline(ICanvasResourceCreator sender, ICanvasImage image, Rect viewport,
+        PictureBox sprite, float line, float dpi, List<IDisposable> disposables)
+    {
+        var columns = Math.Max(1, (int) Math.Ceiling(viewport.Width * dpi / 96.0));
+        var rows = Math.Max(1, (int) Math.Ceiling(viewport.Height * dpi / 96.0));
+        var pixel = 96.0f / dpi;
+        var soft = Math.Max(sprite.WaterlineSoftness, 0.01f);
+        var halfWidth = Math.Max(sprite.WaterlineWidth / 2.0f, 0.01f);
+        var curve = Math.Max(sprite.WaterlineCurve, 0.0f);
+        var middle = (float) viewport.Width / 2.0f;
+        var above = sprite.WaterlineSide == WaterlineSide.Above;
+
+        // where the line is in each column
+        var lineAt = new float[columns];
+        for (var x = 0; x < columns; x++)
+        {
+            var across = Math.Min(1.0f, Math.Abs(((x + 0.5f) * pixel) - middle) / halfWidth);
+            lineAt[x] = line - (curve * (1.0f - MathF.Sqrt(1.0f - (across * across))));
+        }
+
+        var bytes = new byte[columns * rows * 4];
+        for (var y = 0; y < rows; y++)
+        {
+            var py = (y + 0.5f) * pixel;
+            for (var x = 0; x < columns; x++)
+            {
+                // 1 well above the line, 0 well below it
+                var t = Math.Clamp(((lineAt[x] - py) / soft) + 0.5f, 0.0f, 1.0f);
+                var alpha = (byte) Math.Round((above ? t : 1.0f - t) * 255.0f);
+                var i = ((y * columns) + x) * 4;
+                bytes[i] = alpha;
+                bytes[i + 1] = alpha;
+                bytes[i + 2] = alpha;
+                bytes[i + 3] = alpha;
+            }
+        }
+
+        var shape = CanvasBitmap.CreateFromBytes(sender, bytes, columns, rows, DirectXPixelFormat.B8G8R8A8UIntNormalized,
+            dpi, CanvasAlphaMode.Premultiplied);
+        disposables.Add(shape);
+        var cut = new AlphaMaskEffect { Source = image, AlphaMask = shape };
+        disposables.Add(cut);
+        return cut;
+    }
+
     private CanvasRenderTarget DrawLightMap(ICanvasResourceCreatorWithDpi sender, CanvasRenderTarget scene, LightMap lightMap,
         PictureBox[] sprites)
     {
@@ -812,6 +861,12 @@ public sealed partial class GameCanvasView
             if (mask is not null)
             {
                 image = Masked(sender, image, mask, sprite.MaskViewport, viewport, bitmap.Dpi, disposables);
+            }
+
+            // Waterline: only the part above (or below) the water's surface
+            if (sprite.Waterline is { } waterline)
+            {
+                image = CutAtWaterline(sender, image, viewport, sprite, waterline, bitmap.Dpi, disposables);
             }
 
             // Color adjustments (neutral values are 0, matching the AnimationEffect defaults)

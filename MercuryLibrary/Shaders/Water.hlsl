@@ -71,6 +71,17 @@ float4 Splash5;
 float4 Splash6;
 float4 Splash7;
 
+// bodies standing or moving in the water: the middle of the ring the water makes around each and its two radii (zero is
+// an empty slot), and which way it's moving (map pixels a second)
+float4 Contact0;
+float4 Contact1;
+float4 Contact2;
+float4 Contact3;
+float4 ContactMove0;
+float4 ContactMove1;
+float4 ContactMove2;
+float4 ContactMove3;
+
 float hash(float2 p)
 {
     float3 p3 = frac(float3(p.xyx) * 0.1031);
@@ -194,6 +205,52 @@ float3 ring(float2 p, float4 s)
     return result;
 }
 
+// a body in the water. The surface rises against it in a thin rim of light hugging the body, and small rings leave
+// it: a few gentle ones while it stands, stronger and more often while it moves, each left behind where it started so
+// they trail like a wake. They stay close to the body rather than spreading across the water
+float3 contact(float2 p, float4 c, float4 move)
+{
+    float3 result = float3(0, 0, 0);
+    if (c.z <= 0.0) return result;
+
+    float2 radii = c.zw;
+    float squash = radii.y / radii.x;
+    float speed = length(move.xy);
+    float moving = saturate(speed / 35.0);
+
+    // the rim, just outside the ring around the body, wavering a little
+    float2 q = (p - c.xy) / radii;
+    float e = length(q);
+    float outside = (e - 1.0 - (noise(p / 3.0 + Time * 1.7) - 0.5) * 0.18) * radii.x;
+    float rim = exp(-(outside * outside) / 2.2) * (outside > -1.5 ? 1.0 : 0.0);
+    float2 away = q / max(e, 0.001);
+    result.xy += away * rim * 0.6;
+    result.z += rim * (0.75 + 0.25 * moving);
+
+    // the rings, three at a time, a cycle apart
+    float period = lerp(1.5, 0.7, moving);
+    [unroll]
+    for (int k = 0; k < 3; k++)
+    {
+        float age = frac(Time / period + k / 3.0) * period;
+        float2 centre = c.xy - move.xy * age;
+        float2 dv = (p - centre) / float2(1.0, squash);
+        float r = length(dv) + (noise(p / 6.0 + k * 13.1) - 0.5) * 2.0;
+        float front = radii.x + 2.0 + age * lerp(13.0, 22.0, moving);
+        float x = r - front;
+        float envelope = exp(-(x * x) / 8.0);
+        float fade = 1.0 - age / period;
+        fade *= fade;
+        float broken = 0.4 + 0.6 * noise(p / 7.0 + k * 31.7 + age);
+        float tilt = cos(x * 6.2831853 / 5.0) * (0.3 + 0.6 * moving) * fade * envelope * broken;
+        float2 dir = dv / max(length(dv), 0.001);
+        result.xy += dir * tilt;
+        result.z += dot(dir, float2(-0.6, -0.8)) * tilt * -1.0;
+    }
+
+    return result;
+}
+
 struct Surface
 {
     float2 slope;
@@ -259,6 +316,8 @@ D2D_PS_ENTRY(main)
     // splashes: their rings tilt the surface like the swell does, so they bend the floor and catch the light
     float3 rings = ring(p, Splash0) + ring(p, Splash1) + ring(p, Splash2) + ring(p, Splash3) +
                    ring(p, Splash4) + ring(p, Splash5) + ring(p, Splash6) + ring(p, Splash7);
+    rings += contact(p, Contact0, ContactMove0) + contact(p, Contact1, ContactMove1) +
+             contact(p, Contact2, ContactMove2) + contact(p, Contact3, ContactMove3);
     slope = clamp(slope + rings.xy * 1.8, -2.5, 2.5);
 
     float cover = smoothstep(0.0, EdgeSoftness, depth);

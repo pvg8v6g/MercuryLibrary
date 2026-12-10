@@ -18,6 +18,15 @@ public class WaterViewModel : PropertyChangedUpdater
     private const float FullLevel = -0.15f;
     private const float EmptyLevel = -1.6f;
 
+    // the wader's sheet: 48 x 96 frames with the feet on row 95, sinking 40 pixels into the water for each unit of depth
+    private const int FrameWidth = 48;
+    private const int FrameHeight = 96;
+    private const float FeetRow = 95;
+    private const float SubmergedPerDepth = 40;
+
+    // how wide the wader is where the water meets them
+    private const float BodyWidth = 22;
+
     private readonly Water _water = new()
     {
         Width = 1008,
@@ -33,7 +42,10 @@ public class WaterViewModel : PropertyChangedUpdater
     };
 
     private readonly PictureBox _ground = new() { ImagePath = "Graphics/water_ground.png" };
-    private readonly PictureBox _wader = new() { ImagePath = "Graphics/water_wader.png" };
+    // someone wading: the part above the water is drawn over the ground, and a copy of the part under it before the
+    // water, so the water tints and bends their legs like the floor around them
+    private readonly PictureBox _wader = new() { ImagePath = "Graphics/water_character.png", WaterlineSide = WaterlineSide.Above };
+    private readonly PictureBox _waderUnder = new() { ImagePath = "Graphics/water_character.png", WaterlineSide = WaterlineSide.Below };
     private DispatcherTimer? _wadeTimer;
 
     public ObservableCollection<PictureBox> Sprites { get; } = [];
@@ -125,12 +137,12 @@ public class WaterViewModel : PropertyChangedUpdater
     // the canvas is the map at full size, so where it was clicked is where it splashes
     public void SplashAt(double x, double y) => _water.Splash((float) x, (float) y, (float) SplashSize);
 
-    // someone wades back and forth across the river, splashing with each step while their feet are in the water
+    // someone wades back and forth across the river; while they are in it the water rings them and ripples leave them
     private void StartWading()
     {
+        Sprites.Insert(Sprites.IndexOf(_water), _waderUnder);
         Sprites.Insert(Sprites.IndexOf(_water.Spray), _wader);
         var started = DateTime.Now;
-        var lastStep = 0.0;
         _wadeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16.67) };
         _wadeTimer.Tick += (_, _) =>
         {
@@ -141,14 +153,29 @@ public class WaterViewModel : PropertyChangedUpdater
             var leg = travelled % ((bottom - top) * 2);
             var y = top + (leg < bottom - top ? leg : ((bottom - top) * 2) - leg);
             const double x = 300;
-            _wader.X = (int) (x - 8);
-            _wader.Y = (int) (y - 24);
+            var goingDown = leg < bottom - top;
 
-            // a step every 16 pixels, a little bigger the deeper it is
-            if (travelled - lastStep < 16) return;
-            lastStep = travelled;
+            // a frame of the walk (the sheet's rows face down, left, right, up), its feet on the point
+            int[] walk = [0, 1, 2, 1];
+            var frame = walk[(int) (travelled / 12) % walk.Length];
+            var viewport = new Rect(frame * FrameWidth, (goingDown ? 0 : 3) * FrameHeight, FrameWidth, FrameHeight);
             var depth = _water.DepthAt((float) x, (float) y);
-            if (depth > 0.02f) _water.Splash((float) x, (float) y, 0.25f + Math.Min(0.25f, depth * 0.4f));
+            float? waterline = depth > 0 ? FeetRow - Math.Min(depth * SubmergedPerDepth, 44) : null;
+            foreach (var picture in (PictureBox[]) [_wader, _waderUnder])
+            {
+                picture.Viewport = viewport;
+                picture.X = (int) (x - (FrameWidth / 2.0));
+                picture.Y = (int) (y - FeetRow);
+                picture.Waterline = waterline;
+                picture.WaterlineWidth = BodyWidth;
+                picture.WaterlineCurve = BodyWidth * Water.ContactSquash / 2;
+            }
+
+            _waderUnder.Opacity = depth > 0 ? 1 : 0;
+
+            // the water rings them where it meets them, at the waterline on their body, and its ripples come from there
+            if (waterline is { } line) _water.SetContact(_wader, (float) x, (float) (y - FeetRow + line), BodyWidth);
+            else _water.RemoveContact(_wader);
         };
         _wadeTimer.Start();
     }
@@ -158,6 +185,8 @@ public class WaterViewModel : PropertyChangedUpdater
         _wadeTimer?.Stop();
         _wadeTimer = null;
         Sprites.Remove(_wader);
+        Sprites.Remove(_waderUnder);
+        _water.RemoveContact(_wader);
     }
 
 }

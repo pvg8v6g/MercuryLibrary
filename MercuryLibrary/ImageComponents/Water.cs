@@ -54,6 +54,10 @@ public class Water : PictureBox
 
     // the shader draws this many splashes at once, a new one replaces the oldest
     private const int SplashSlots = 8;
+    private const int ContactSlots = 4;
+
+    // how much shorter the ring around a body is than it is wide, seen from above at the map's angle
+    public const float ContactSquash = 0.5f;
 
     // a splash at least this big throws up drops
     private const float DropSize = 0.7f;
@@ -75,6 +79,7 @@ public class Water : PictureBox
     private float[] _flowX = [];
     private float[] _flowY = [];
     private readonly List<SplashState> _splashes = [];
+    private readonly Dictionary<object, ContactState> _contacts = [];
     private readonly Random _random = new();
     private int _fieldTexelsX;
     private int _fieldTexelsY;
@@ -274,6 +279,36 @@ public class Water : PictureBox
         return true;
     }
 
+    /// <summary>
+    /// Something standing or moving in the water (map pixels): the front of it at the waterline (x, y, the point nearest
+    /// the viewer) and how wide it is there. The surface rises against it in a thin rim of light, and small rings leave
+    /// it, trailing behind it while it moves. Call it every frame it's in the water, with the same key, and
+    /// <see cref="RemoveContact"/> when it leaves; one not updated for half a second goes by itself. Up to 4 show at once.
+    /// To meet the rim, cut its picture with Waterline at the same point, WaterlineWidth the same width and
+    /// WaterlineCurve width * ContactSquash / 2.
+    /// </summary>
+    public void SetContact(object key, float x, float y, float width)
+    {
+        lock (_lock)
+        {
+            if (!_contacts.TryGetValue(key, out var contact))
+            {
+                contact = new ContactState { X = x, Y = y };
+                _contacts[key] = contact;
+            }
+
+            contact.X = x;
+            contact.Y = y;
+            contact.Width = Math.Max(width, 1.0f);
+            contact.Touched = Environment.TickCount64;
+        }
+    }
+
+    public void RemoveContact(object key)
+    {
+        lock (_lock) _contacts.Remove(key);
+    }
+
     #endregion
 
     #region Drawing
@@ -285,6 +320,7 @@ public class Water : PictureBox
         {
             UpdateWet(seconds);
             UpdateSplashes(seconds);
+            UpdateContacts(seconds);
             if (_regions.Count == 0 || Width <= 0 || Height <= 0 || ScaleX <= 0 || ScaleY <= 0) return;
 
             var screen = new Rect(0, 0, scene.Size.Width, scene.Size.Height);
@@ -406,6 +442,24 @@ public class Water : PictureBox
         p["WetDarkness"] = style.WetDarkness;
         p["EdgeSoftness"] = style.EdgeSoftness;
 
+        // the bodies in the water: the middle of the ring around each and its radii, and which way it moves
+        var contacts = _contacts.Values.Take(ContactSlots).ToList();
+        for (var i = 0; i < ContactSlots; i++)
+        {
+            var contact = i < contacts.Count ? contacts[i] : null;
+            if (contact is null)
+            {
+                p[$"Contact{i}"] = Vector4.Zero;
+                p[$"ContactMove{i}"] = Vector4.Zero;
+                continue;
+            }
+
+            var rx = contact.Width / 2.0f;
+            var ry = rx * ContactSquash;
+            p[$"Contact{i}"] = new Vector4(contact.X, contact.Y - ry, rx, ry);
+            p[$"ContactMove{i}"] = new Vector4(contact.Velocity.X, contact.Velocity.Y, 0, 0);
+        }
+
         // empty slots are given an age below zero, which the shader skips
         for (var i = 0; i < SplashSlots; i++)
         {
@@ -413,6 +467,33 @@ public class Water : PictureBox
             p[$"Splash{i}"] = splash is null
                 ? new Vector4(0, 0, -1, 0)
                 : RingSlot(splash, (float) (seconds - splash.Start));
+        }
+    }
+
+    // each body's ring and its movement, worked out on the canvas' clock and smoothed so a step doesn't jerk the wake
+    private void UpdateContacts(double seconds)
+    {
+        var now = Environment.TickCount64;
+        foreach (var key in _contacts.Where(x => now - x.Value.Touched > 500).Select(x => x.Key).ToList()) _contacts.Remove(key);
+
+        foreach (var contact in _contacts.Values)
+        {
+            if (double.IsNaN(contact.LastSeconds))
+            {
+                contact.LastX = contact.X;
+                contact.LastY = contact.Y;
+                contact.LastSeconds = seconds;
+                continue;
+            }
+
+            var elapsed = (float) (seconds - contact.LastSeconds);
+            if (elapsed <= 0) continue;
+            var moved = new Vector2(contact.X - contact.LastX, contact.Y - contact.LastY) / elapsed;
+            var t = Math.Clamp(elapsed * 6.0f, 0.0f, 1.0f);
+            contact.Velocity += (moved - contact.Velocity) * t;
+            contact.LastX = contact.X;
+            contact.LastY = contact.Y;
+            contact.LastSeconds = seconds;
         }
     }
 
@@ -847,6 +928,18 @@ public class Water : PictureBox
     #region Types
 
     // one splash: where, how big, when it started on the canvas' clock (NaN until it's first drawn) and its drops
+    private sealed class ContactState
+    {
+        public float X { get; set; }
+        public float Y { get; set; }
+        public float Width { get; set; }
+        public long Touched { get; set; }
+        public float LastX { get; set; }
+        public float LastY { get; set; }
+        public double LastSeconds { get; set; } = double.NaN;
+        public Vector2 Velocity { get; set; }
+    }
+
     private sealed class SplashState(float x, float y, float size, Vector2 drift)
     {
         public Vector2 Drift => drift;
