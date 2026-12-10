@@ -237,6 +237,24 @@ public class Water : PictureBox
     }
 
     /// <summary>
+    /// Which way and how fast the water runs at a point (map pixels), in map pixels a second: the same current that
+    /// carries the swell and the splashes, slower by the banks and blended where regions meet. Zero where it's dry or
+    /// still. Use it to push a swimmer downstream.
+    /// </summary>
+    public Vector2 FlowAt(float x, float y)
+    {
+        lock (_lock)
+        {
+            BuildIfDirty();
+            if (_bed.Length == 0) return Vector2.Zero;
+
+            UpdateLevelTexels();
+            if (Sample(_levelTexels, x, y) - Sample(_bed, x, y) <= 0) return Vector2.Zero;
+            return new Vector2(Sample(_flowX, x, y), Sample(_flowY, x, y));
+        }
+    }
+
+    /// <summary>
     /// Rings spreading out from a point on the water (map pixels). Size 0.3 is a footstep, 1 something dropped in, 2 a
     /// boulder; from 0.7 up it throws up drops too. Nothing happens where it's dry, and it returns whether it splashed.
     /// </summary>
