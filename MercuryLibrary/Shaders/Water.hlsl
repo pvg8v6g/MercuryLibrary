@@ -272,13 +272,10 @@ D2D_PS_ENTRY(main)
     float rise = length(float2(rx, ry)) * BedRange / 16.0;
     float fromShore = depth / max(rise, 0.0001);
 
-    // the bright shallows hug the shore: about ShallowWidth map pixels out from the waterline, wandering wider and
-    // narrower along the bank and fading out gently, so they never make a straight band
+    // the shoreline ripples hug the shore: about ShallowWidth map pixels out from the waterline, wandering wider and
+    // narrower along the bank so they never make a straight band (the shallows' brightening isn't limited by this)
     float width = ShallowWidth * (0.55 + 0.9 * noise(p / 45.0 + 3.7));
-    float nearShore = 1.0 - smoothstep(0.0, width, fromShore);
-    nearShore *= nearShore;
-
-    // the ripples on the floor reach a little further than the brightening, breaking it up as it fades into the water
+    // the ripples on the floor fade out a little past that, so their edge breaks up into the water
     float rippleReach = 1.0 - smoothstep(0.0, width * 2.2, fromShore);
 
     // looking through the water: the bed bends with the swell, a little more where it's deeper
@@ -288,7 +285,8 @@ D2D_PS_ENTRY(main)
     // the floor: tinted, brighter in the clear shallows, then a band with more contrast before the drop
     float band = smoothstep(BandStart, BandEnd, d);
     col = Pivot + (col - Pivot) * (1.0 + BandContrast * band);
-    float bright = 1.0 + (ShoreBrightness - 1.0) * (1.0 - smoothstep(0.0, ShoreReach, d)) * nearShore;
+    // the brightening fades out around half of ShoreReach, feathered across twice ShoreReach so its edge is soft
+    float bright = 1.0 + (ShoreBrightness - 1.0) * (1.0 - smoothstep(-0.5 * ShoreReach, 1.5 * ShoreReach, d));
     col = max(col, 0.0) * Tint * bright * lerp(float3(1, 1, 1), BandTint, band);
 
     // then it falls away into the deep

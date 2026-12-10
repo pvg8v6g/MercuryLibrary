@@ -110,7 +110,7 @@ public sealed record WaterStyle
     public float ShoreBrightness { get; init; } = 2.3f;
     public float ShoreReach { get; init; } = 0.62f;
 
-    // the bright shallows and their ripples only reach this many map pixels out from the waterline, so they hug the shore
+    // the shoreline ripples only reach about this many map pixels out from the waterline, so they hug the shore
     public float ShallowWidth { get; init; } = 10.0f;
 
     // the band before the drop: more contrast around Pivot (the floor picture's average colour) and its own tint
