@@ -9,7 +9,7 @@ update loops within a modern Windows application using MVVM patterns.
 
 ### Version
 
-Current version: `1.0.34`
+Current version: `1.0.35`
 
 ### Features
 
@@ -55,6 +55,9 @@ Current version: `1.0.34`
 
 ### Changes
 
+- 1.0.35
+  - The bright, clear shallows reach across all the shallow water again instead of only `ShallowWidth` from the waterline. `ShallowWidth` now limits only the shoreline ripples.
+  - The shallows' brightening is feathered twice as wide, centred where it used to fade, so it melts into the water.
 - 1.0.34
   - `WaterRegion` has an optional `Body`: the body of water it belongs to. Regions with the same body share one level and one wet line, and fill and drain together; regions without one use `Water.Level` as before.
   - Added `Water.SetLevel(body, level)`, `LevelOf(body)`, `WetLevelOf(body)` and `ClearLevels()`. A body never given a level uses `Level`. Where two bodies at different levels meet, the surface steps over a few pixels.
