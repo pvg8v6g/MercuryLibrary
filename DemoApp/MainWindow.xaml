@@ -109,6 +109,10 @@
             <local:WaterPage />
         </TabViewItem>
 
+        <TabViewItem Header="Waterfall" IsClosable="False">
+            <local:FallsPage />
+        </TabViewItem>
+
         <TabViewItem Header="Distortions" IsClosable="False">
             <local:DistortionsPage />
         </TabViewItem>

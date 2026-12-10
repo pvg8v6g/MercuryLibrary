@@ -8,4 +8,5 @@ set INC="%KIT%\Include\%VER%\um"
 cd /d "%~dp0"
 
 %FXC% /nologo /T ps_4_0 /O3 /E main /D D2D_FULL_SHADER /D D2D_ENTRY=main /I %INC% /Fo Water.bin Water.hlsl || exit /b 1
+%FXC% /nologo /T ps_4_0 /O3 /E main /D D2D_FULL_SHADER /D D2D_ENTRY=main /I %INC% /Fo Waterfall.bin Waterfall.hlsl || exit /b 1
 echo Shaders built.

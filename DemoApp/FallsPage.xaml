@@ -1,0 +1,87 @@
+<Page x:Class="DemoApp.FallsPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:mercury="using:MercuryLibrary.CanvasComponents">
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="320" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <ScrollViewer Grid.Column="0"
+                      Padding="16"
+                      Background="{ThemeResource LayerFillColorDefaultBrush}">
+            <StackPanel Spacing="10">
+                <TextBlock Text="Rapids &amp; Waterfalls"
+                           Style="{ThemeResource TitleTextBlockStyle}" />
+
+                <TextBlock Text="A river on the high ground runs through rapids, over the lip of a rock wall and down into a pool. The rapids are a rough water area: standing waves stay put while the water runs through them. The falls comes down over the wall, churns the pool where it lands and throws up mist."
+                           TextWrapping="Wrap"
+                           Opacity="0.8" />
+
+                <TextBlock Text="Style" />
+                <ComboBox HorizontalAlignment="Stretch"
+                          ItemsSource="{x:Bind ViewModel.Styles}"
+                          SelectedItem="{x:Bind ViewModel.SelectedStyle, Mode=TwoWay}" />
+
+                <TextBlock Text="Rapids (how rough and fast; 0 is a gentle river)" />
+                <Slider Minimum="0" Maximum="1" StepFrequency="0.05"
+                        Value="{x:Bind ViewModel.Rapids, Mode=TwoWay}" />
+
+                <TextBlock Text="Falls Strength (0 is dry)" />
+                <Slider Minimum="0" Maximum="1" StepFrequency="0.05"
+                        Value="{x:Bind ViewModel.Strength, Mode=TwoWay}" />
+
+                <TextBlock Text="Falls Speed (map pixels a second)" />
+                <Slider Minimum="40" Maximum="300" StepFrequency="10"
+                        Value="{x:Bind ViewModel.Speed, Mode=TwoWay}" />
+
+                <TextBlock Text="Mist"
+                           Style="{ThemeResource SubtitleTextBlockStyle}" />
+                <CheckBox Content="Show the mist"
+                          IsChecked="{x:Bind ViewModel.ShowMist, Mode=TwoWay}" />
+
+                <TextBlock Text="Density" />
+                <Slider Minimum="0" Maximum="1" StepFrequency="0.05"
+                        Value="{x:Bind ViewModel.MistDensity, Mode=TwoWay}" />
+
+                <TextBlock Text="Brightness (grey haze to white spray)" />
+                <Slider Minimum="0" Maximum="1" StepFrequency="0.05"
+                        Value="{x:Bind ViewModel.MistBrightness, Mode=TwoWay}" />
+
+                <TextBlock Text="Puffs (how many)" />
+                <Slider Minimum="5" Maximum="150" StepFrequency="1"
+                        Value="{x:Bind ViewModel.MistPuffs, Mode=TwoWay}" />
+
+                <TextBlock Text="Puff Size (pixels)" />
+                <Slider Minimum="10" Maximum="160" StepFrequency="2"
+                        Value="{x:Bind ViewModel.MistPuffSize, Mode=TwoWay}" />
+
+                <TextBlock Text="Rise (how high a puff climbs, pixels)" />
+                <Slider Minimum="0" Maximum="300" StepFrequency="5"
+                        Value="{x:Bind ViewModel.MistRise, Mode=TwoWay}" />
+
+                <TextBlock Text="Puff Life (seconds; shorter is faster)" />
+                <Slider Minimum="0.5" Maximum="8" StepFrequency="0.1"
+                        Value="{x:Bind ViewModel.MistLife, Mode=TwoWay}" />
+
+                <TextBlock Text="Drift (wind, pixels over a puff's life)" />
+                <Slider Minimum="-150" Maximum="150" StepFrequency="5"
+                        Value="{x:Bind ViewModel.MistDrift, Mode=TwoWay}" />
+
+                <TextBlock Text="Height (where it rises from; negative is up the falls)" />
+                <Slider Minimum="-200" Maximum="100" StepFrequency="2"
+                        Value="{x:Bind ViewModel.MistOffsetY, Mode=TwoWay}" />
+
+                <TextBlock Text="Spread (times the falls' width)" />
+                <Slider Minimum="0.2" Maximum="2.5" StepFrequency="0.1"
+                        Value="{x:Bind ViewModel.MistSpread, Mode=TwoWay}" />
+            </StackPanel>
+        </ScrollViewer>
+
+        <mercury:GameCanvasView Grid.Column="1"
+                                UpdateRate="16.66666667"
+                                Sprites="{x:Bind ViewModel.Sprites, Mode=OneWay}" />
+    </Grid>
+</Page>

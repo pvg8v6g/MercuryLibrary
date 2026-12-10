@@ -58,6 +58,8 @@ float WaveSize;
 float Wobble;
 float ShallowWidth;
 float RapidsSpeed;
+float3 RoughColor;
+float RoughStrength;
 float WetDarkness;
 float EdgeSoftness;
 
@@ -255,6 +257,7 @@ struct Surface
 {
     float2 slope;
     float glint;
+    float boil;
 };
 
 // one copy of the moving surface. Glints lie across the screen like sunlight on the old water frames, whichever way the
@@ -272,6 +275,9 @@ Surface layer(float2 p)
     float g = noise(float2(p.x / (GlintSize * GlintStretch), p.y / GlintSize)) *
               noise(float2(p.x / (GlintSize * GlintStretch * 0.7), p.y / (GlintSize * 0.8)) + 41.7);
     s.glint = smoothstep(0.56, 0.86, g);
+
+    // lumps of churned water, carried downstream with the swell (round, never streaks)
+    s.boil = noise(p / 5.0 + 11.3) * 0.6 + noise(p / 11.0 + 4.1) * 0.4;
     return s;
 }
 
@@ -308,6 +314,7 @@ D2D_PS_ENTRY(main)
     float w = abs(1.0 - 2.0 * t0);
     float2 slope = lerp(a.slope, b.slope, w);
     float glint = lerp(a.glint, b.glint, w);
+    float boil = lerp(a.boil, b.boil, w);
 
     // fast water is choppy: a steeper swell that bends the floor more (no white water)
     float rapids = smoothstep(RapidsSpeed * 0.6, RapidsSpeed * 1.5, speed);
@@ -318,6 +325,26 @@ D2D_PS_ENTRY(main)
                    ring(p, Splash4) + ring(p, Splash5) + ring(p, Splash6) + ring(p, Splash7);
     rings += contact(p, Contact0, ContactMove0) + contact(p, Contact1, ContactMove1) +
              contact(p, Contact2, ContactMove2) + contact(p, Contact3, ContactMove3);
+    float aerate = 0.0;
+
+    // rapids (input 2's blue): standing waves that stay put over the rocks while the water runs through them (they only
+    // bend the floor and catch the light, never pale stripes), and lumps of churned water carried downstream
+    float rough = levels.b;
+    if (rough > 0.001)
+    {
+        float2 along = speed > 0.5 ? flow / speed : float2(0, 1);
+        float2 across = float2(-along.y, along.x);
+        float u = dot(p, along);
+        float v = dot(p, across);
+        // the crests bend and wander, and they're broken into short humps rather than rows across the river
+        float phase = u * 6.2831853 / 11.0 + noise(float2(v / 16.0, 3.3)) * 7.0 + noise(float2(u / 30.0, v / 10.0) + 8.2) * 3.5 +
+                      sin(Time * 2.6 + v * 0.21) * 0.5;
+        float humps = smoothstep(0.4, 0.75, noise(float2(u / 15.0, v / 8.0) + 21.7));
+        float height = (0.35 + 0.65 * noise(p / 14.0 + Time * 0.35)) * humps * rough;
+        slope += along * cos(phase) * height * 1.4;
+        float churn = smoothstep(0.42, 0.8, boil) * (0.55 + 0.45 * noise(p / 6.0 + Time * 1.8));
+        aerate += churn * 0.8 * rough;
+    }
     slope = clamp(slope + rings.xy * 1.8, -2.5, 2.5);
 
     float cover = smoothstep(0.0, EdgeSoftness, depth);
@@ -351,6 +378,9 @@ D2D_PS_ENTRY(main)
     // then it falls away into the deep
     float deep = smoothstep(DeepStart, DeepEnd, d);
     col = lerp(col, DeepColor, saturate(Murk + (1.0 - Murk) * deep));
+
+    // churned water is full of air: paler and harder to see through
+    col = lerp(col, RoughColor, saturate(aerate * RoughStrength));
 
     // shoreline ripples: light on the floor of the shallows, bent with the floor, fading out into the water
     if (RippleStrength > 0.0)

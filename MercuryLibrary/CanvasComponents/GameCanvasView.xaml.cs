@@ -509,6 +509,13 @@ public sealed partial class GameCanvasView
                                 continue;
                             }
 
+                            // a waterfall comes down over the wall drawn before it
+                            if (sprite is Waterfall waterfall)
+                            {
+                                waterfall.Draw(sender, accumulator, seconds);
+                                continue;
+                            }
+
                             // the drops splashes throw up, over everything before it
                             if (sprite is WaterSpray spray)
                             {

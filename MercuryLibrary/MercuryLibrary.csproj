@@ -40,7 +40,9 @@
     <!-- pixel shaders, compiled by Shaders\build_shaders.bat: the .bin is embedded, the .hlsl is its source -->
     <ItemGroup>
         <EmbeddedResource Include="Shaders\Water.bin" LogicalName="MercuryLibrary.Shaders.Water.bin"/>
+        <EmbeddedResource Include="Shaders\Waterfall.bin" LogicalName="MercuryLibrary.Shaders.Waterfall.bin"/>
         <None Include="Shaders\Water.hlsl"/>
+        <None Include="Shaders\Waterfall.hlsl"/>
         <None Include="Shaders\build_shaders.bat"/>
     </ItemGroup>
 

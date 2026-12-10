@@ -148,6 +148,10 @@ public sealed record WaterStyle
     // the speed (map pixels a second) water runs choppy at
     public float RapidsSpeed { get; init; } = 70.0f;
 
+    // churned water (rapids, under a waterfall): the pale colour air in the water gives it, and how far it goes there
+    public Vector3 RoughColor { get; init; } = new(0.62f, 0.76f, 0.76f);
+    public float RoughStrength { get; init; } = 0.6f;
+
     // how dark ground the water has just left looks while it's wet (0 to 1)
     public float WetDarkness { get; init; } = 0.36f;
 

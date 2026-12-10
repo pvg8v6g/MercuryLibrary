@@ -19,7 +19,10 @@ namespace MercuryLibrary.ImageComponents;
 /// <param name="Shore">how wide the sloping shore is, map pixels. Small for a channel between walls, wide for a beach</param>
 /// <param name="Body">the body of water it belongs to: regions with the same body share one level and fill and drain
 /// together (a canal and the lake it runs into, drawn as a few rectangles). None uses the water's own Level</param>
-public sealed record WaterRegion(Rect Bounds, float Floor, float Bank, Vector2 Flow, float Shore = 32.0f, string? Body = null);
+/// <param name="Rough">rapids, 0 (none) to 1: standing waves that stay put over the rocks while the water runs through
+/// them, and pale lumps of churned water carried downstream. Give the region a fast Flow too</param>
+public sealed record WaterRegion(Rect Bounds, float Floor, float Bank, Vector2 Flow, float Shore = 32.0f, string? Body = null,
+    float Rough = 0.0f);
 
 /// <summary>
 /// Water drawn from code. Put it in the canvas' Sprites like any picture, after the floor it covers (an underlayment
@@ -78,6 +81,7 @@ public class Water : PictureBox
     private float[] _bed = [];
     private float[] _flowX = [];
     private float[] _flowY = [];
+    private float[] _rough = [];
     private readonly List<SplashState> _splashes = [];
     private readonly Dictionary<object, ContactState> _contacts = [];
     private readonly Random _random = new();
@@ -439,6 +443,8 @@ public class Water : PictureBox
         p["Wobble"] = style.Wobble;
         p["ShallowWidth"] = style.ShallowWidth;
         p["RapidsSpeed"] = style.RapidsSpeed;
+        p["RoughColor"] = style.RoughColor;
+        p["RoughStrength"] = style.RoughStrength;
         p["WetDarkness"] = style.WetDarkness;
         p["EdgeSoftness"] = style.EdgeSoftness;
 
@@ -610,7 +616,8 @@ public class Water : PictureBox
         _levelBitmapDirty = true;
     }
 
-    // the level picture: red the surface, green the wet line, both between LevelMin and LevelMin + LevelRange
+    // the level picture: red the surface, green the wet line, both between LevelMin and LevelMin + LevelRange; blue
+    // the rapids
     private CanvasBitmap? LevelBitmap(CanvasDevice device)
     {
         UpdateLevelTexels();
@@ -622,6 +629,7 @@ public class Water : PictureBox
         {
             values[(i * 4) + 0] = (Half) Math.Clamp((_levelTexels[i] - LevelMin) / LevelRange, 0, 1);
             values[(i * 4) + 1] = (Half) Math.Clamp((_wetTexels[i] - LevelMin) / LevelRange, 0, 1);
+            values[(i * 4) + 2] = (Half) (i < _rough.Length ? _rough[i] : 0.0f);
             values[(i * 4) + 3] = (Half) 1.0f;
         }
 
@@ -686,6 +694,7 @@ public class Water : PictureBox
         _bed = [];
         _flowX = [];
         _flowY = [];
+        _rough = [];
         _texelBody = [];
         _levelTexels = [];
         _wetTexels = [];
@@ -746,6 +755,7 @@ public class Water : PictureBox
         var bed = new float[count];
         var flowX = new float[count];
         var flowY = new float[count];
+        var rough = new float[count];
         for (var i = 0; i < count; i++)
         {
             if (owner[i] < 0)
@@ -762,12 +772,14 @@ public class Water : PictureBox
             var slow = 0.35f + (0.65f * t);
             flowX[i] = region.Flow.X * slow;
             flowY[i] = region.Flow.Y * slow;
+            rough[i] = Math.Clamp(region.Rough, 0.0f, 1.0f);
         }
 
         // smoothed among the water texels, so neighbouring regions run into each other without a seam
         Soften(bed, owner, columns, rows, 2);
         Soften(flowX, owner, columns, rows, 12);
         Soften(flowY, owner, columns, rows, 12);
+        Soften(rough, owner, columns, rows, 6);
 
         var lowest = float.MaxValue;
         var fastest = 1.0f;
@@ -796,6 +808,7 @@ public class Water : PictureBox
         _bed = bed;
         _flowX = flowX;
         _flowY = flowY;
+        _rough = rough;
     }
 
     // texels to the nearest dry texel (a two pass chamfer distance, close enough to round)

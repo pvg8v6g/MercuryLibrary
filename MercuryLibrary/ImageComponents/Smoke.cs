@@ -14,7 +14,8 @@ namespace MercuryLibrary.ImageComponents;
 /// - a burst (Looping off): every puff pops out of X, Y over the first moments, rolls outward and slows, grows, hangs
 ///   thick for Hold of its life, then thins and drifts apart into wisps. Smoke bombs and chest puffs.
 /// - a plume (Looping on): puffs keep rising from X, Y, widening, leaning with Drift and fading as they climb, one
-///   after another forever. Campfires and chimneys.
+///   after another forever. Campfires and chimneys. Give it a SourceWidth and they rise from anywhere along a line that
+///   wide instead (centred on X): the spray off the foot of a waterfall, steam off a hot spring, a burning hedge.
 /// Each puff is drawn twice, two different puff shapes turning opposite ways, so it churns as it moves. Puffs are lit
 /// from above (lighter on top) and tinted with Color.
 /// </summary>
@@ -65,6 +66,13 @@ public class Smoke : PictureBox
         get;
         set => SetField(ref field, value);
     } = 60;
+
+    // the puffs start anywhere along a line this wide, centred on X, instead of from one point, in pixels (0 is a point)
+    public float SourceWidth
+    {
+        get;
+        set => SetField(ref field, value);
+    }
 
     // how much flatter it spreads up and down than across, 0 to 1 (1 is round; less sits it on the ground)
     public float Squash
@@ -143,7 +151,7 @@ public class Smoke : PictureBox
     // draws the smoke onto the scene
     internal void Draw(ICanvasResourceCreatorWithDpi sender, CanvasRenderTarget scene)
     {
-        if (Density <= 0 || Puffs <= 0 || Duration <= 0 || Age < 0) return;
+        if (Density <= 0 || Opacity <= 0 || Puffs <= 0 || Duration <= 0 || Age < 0) return;
         if (!Looping && Age >= Duration) return;
 
         var puffs = Layout();
@@ -234,7 +242,8 @@ public class Smoke : PictureBox
             {
                 // rising and widening as it climbs
                 var spread = distance * (0.3f + (0.7f * t));
-                offset = new Vector2((MathF.Cos(angle) * spread) + (Drift * t * t), (MathF.Sin(angle) * spread * Squash) - (Rise * climb * t));
+                var along = ((float) random.NextDouble() - 0.5f) * SourceWidth;
+                offset = new Vector2(along + (MathF.Cos(angle) * spread) + (Drift * t * t), (MathF.Sin(angle) * spread * Squash) - (Rise * climb * t));
                 grown = 0.4f + (0.9f * t);
                 alpha = Math.Min(1, t / 0.15f) * (t < hold ? 1 : 1 - Smooth((t - hold) / (1 - hold)));
             }
@@ -244,12 +253,13 @@ public class Smoke : PictureBox
                 var rolled = 1 - MathF.Pow(1 - Math.Min(1, t / 0.35f), 3);
                 var apart = t > hold ? (t - hold) / (1 - hold) : 0;
                 var reach = distance * (rolled + (0.3f * apart));
-                offset = new Vector2((MathF.Cos(angle) * reach) + (Drift * t), (MathF.Sin(angle) * reach * Squash) - (Rise * climb * t));
+                var along = ((float) random.NextDouble() - 0.5f) * SourceWidth;
+                offset = new Vector2(along + (MathF.Cos(angle) * reach) + (Drift * t), (MathF.Sin(angle) * reach * Squash) - (Rise * climb * t));
                 grown = 0.45f + (0.55f * rolled) + (0.35f * t);
                 alpha = Math.Min(1, t / 0.06f) * (1 - Smooth(apart));
             }
 
-            alpha *= Math.Clamp(Density, 0, 1);
+            alpha *= Math.Clamp(Density, 0, 1) * Math.Clamp(Opacity, 0, 1);
             if (alpha <= 0.003f) continue;
 
             puffs.Add(new Puff(center + offset, size * grown, start + (spin * t), alpha, light, shape));
