@@ -15,7 +15,7 @@
         <!-- NuGet Package Properties -->
         <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
         <PackageId>MercuryLibrary</PackageId>
-        <Version>1.0.35</Version>
+        <Version>1.0.36</Version>
         <Authors>Mercury Authors</Authors>
         <Description>A WinUI 3 component library for Mercury projects.</Description>
         <PackageProjectUrl>https://github.com/philb/MercuryLibrary</PackageProjectUrl>
@@ -41,6 +41,7 @@
     <ItemGroup>
         <EmbeddedResource Include="Shaders\Water.bin" LogicalName="MercuryLibrary.Shaders.Water.bin"/>
         <EmbeddedResource Include="Shaders\Waterfall.bin" LogicalName="MercuryLibrary.Shaders.Waterfall.bin"/>
+        <EmbeddedResource Include="Shaders\HeldWater.bin" LogicalName="MercuryLibrary.Shaders.HeldWater.bin"/>
         <None Include="Shaders\Water.hlsl"/>
         <None Include="Shaders\Waterfall.hlsl"/>
         <None Include="Shaders\build_shaders.bat"/>

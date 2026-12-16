@@ -48,6 +48,17 @@ public class WaterViewModel : PropertyChangedUpdater
     private readonly PictureBox _waderUnder = new() { ImagePath = "Graphics/water_character.png", WaterlineSide = WaterlineSide.Below };
     private DispatcherTimer? _wadeTimer;
 
+    // a trough on the bank that holds water (Graphics/trough_water.png comes from the art pipeline with the picture):
+    // empty below its floor, full at its spill height, both in the picture's pixels. Drawn three times as big
+    private const float TroughFloor = 8.28f;
+    private const float TroughSpill = 20.57f;
+    private readonly PictureBox _trough = new()
+    {
+        ImagePath = "Graphics/trough.png", HeldWaterPath = "Graphics/trough_water.png", X = 130, Y = 560, ScaleX = 3, ScaleY = 3,
+        HeldWaterStyle = WaterStyle.Sea
+    };
+    private DispatcherTimer? _troughTimer;
+
     public ObservableCollection<PictureBox> Sprites { get; } = [];
 
     public Action OnLoadedAction => OnLoaded;
@@ -59,7 +70,9 @@ public class WaterViewModel : PropertyChangedUpdater
         get;
         set
         {
-            if (SetField(ref field, value)) _water.Style = WaterStyle.Presets.First(x => x.Name == value).Style;
+            if (!SetField(ref field, value)) return;
+            _water.Style = WaterStyle.Presets.First(x => x.Name == value).Style;
+            _trough.HeldWaterStyle = _water.Style;
         }
     } = "Sea";
 
@@ -130,6 +143,34 @@ public class WaterViewModel : PropertyChangedUpdater
         }
     }
 
+    // how full the trough is, 0 (empty) to 1 (to the brim)
+    public double TroughFill
+    {
+        get;
+        set
+        {
+            if (SetField(ref field, value))
+                _trough.HeldWaterLevel = value <= 0 ? 0 : (float) (TroughFloor + ((TroughSpill - TroughFloor) * value));
+        }
+    }
+
+    // fills the trough over two seconds, the way the water chore does, or empties it if it's full
+    public RelayCommand FillTroughCommand => new(() =>
+    {
+        _troughTimer?.Stop();
+        var start = TroughFill;
+        var target = start >= 0.99 ? 0.0 : 1.0;
+        var started = DateTime.Now;
+        _troughTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16.67) };
+        _troughTimer.Tick += (_, _) =>
+        {
+            var t = Math.Clamp((DateTime.Now - started).TotalSeconds / 2.0, 0, 1);
+            TroughFill = start + ((target - start) * t * t * (3 - (2 * t)));
+            if (t >= 1) _troughTimer?.Stop();
+        };
+        _troughTimer.Start();
+    });
+
     // a stone dropped somewhere in the lake, as big as the splash size
     public RelayCommand DropStoneCommand => new(() => _water.Splash(560 + Random.Shared.Next(260), 520 + Random.Shared.Next(110), (float) SplashSize));
 
@@ -141,6 +182,7 @@ public class WaterViewModel : PropertyChangedUpdater
         Sprites.Add(new PictureBox { ImagePath = "Graphics/water_floor.png" });
         Sprites.Add(_water);
         Sprites.Add(_ground);
+        Sprites.Add(_trough);
         Sprites.Add(_water.Spray);
     }
 

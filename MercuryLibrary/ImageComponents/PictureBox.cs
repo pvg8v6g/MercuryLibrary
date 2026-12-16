@@ -167,6 +167,38 @@ public class PictureBox : PropertyChangedUpdater
         set => SetField(ref field, value);
     } = 5.0f;
 
+    // water standing inside the picture (a trough, a barrel, a fountain's basin): an image the same size as the picture
+    // that says, pixel by pixel, between which water heights water shows there (red to green, in pixels, blue where it
+    // can show at all). The art pipeline makes it from the 3D model with the picture, so the rim covers the water and
+    // the floor and back wall sit under it. Null holds no water
+    public string? HeldWaterPath
+    {
+        get;
+        set => SetField(ref field, value);
+    }
+
+    // how high the water stands, in the picture's pixels above its base (the same units as the water image). Raise it
+    // a little every update to watch it fill. Below the floor it's empty
+    public float HeldWaterLevel
+    {
+        get;
+        set => SetField(ref field, value);
+    }
+
+    // how the held water looks (null is a clear river's water) and how many pixels of it count as deep, so a deep
+    // basin can go dark while a trough stays clear
+    public WaterStyle? HeldWaterStyle
+    {
+        get;
+        set => SetField(ref field, value);
+    }
+
+    public float HeldWaterDeep
+    {
+        get;
+        set => SetField(ref field, value);
+    } = 40.0f;
+
     // a light (a lamp's glow): with a LightMap in the sprites it pushes back the light map's darkness, and only its
     // glow is drawn where it is in the list. With none it's drawn like any picture
     public bool IsLight

@@ -410,11 +410,16 @@ public sealed partial class GameCanvasView
         if (sprite is null) yield break;
         if (!string.IsNullOrEmpty(sprite.ImagePath)) yield return sprite.ImagePath;
         if (!string.IsNullOrEmpty(sprite.MaskPath)) yield return sprite.MaskPath;
+        if (!string.IsNullOrEmpty(sprite.HeldWaterPath)) yield return sprite.HeldWaterPath;
     }
 
     // the sprite's mask when it has one and it's loaded (call inside the lock)
     private CanvasBitmap? MaskOf(PictureBox sprite) =>
         !string.IsNullOrEmpty(sprite.MaskPath) && _bitmapCache.TryGetValue(sprite.MaskPath, out var mask) ? mask : null;
+
+    // the sprite's held water image when it has one and it's loaded (call inside the lock)
+    private CanvasBitmap? HeldWaterOf(PictureBox sprite) =>
+        !string.IsNullOrEmpty(sprite.HeldWaterPath) && _bitmapCache.TryGetValue(sprite.HeldWaterPath, out var water) ? water : null;
 
     // the file's own DPI unless ImageDpi is set
     private IAsyncOperation<CanvasBitmap> LoadBitmapAsync(ICanvasResourceCreator creator, string fullPath)
@@ -577,7 +582,7 @@ public sealed partial class GameCanvasView
                                 using (var fgDs = foreground.CreateDrawingSession())
                                 {
                                     fgDs.Clear(Colors.Transparent);
-                                    DrawSprite(fgDs, sender, bitmap, sprite, MaskOf(sprite));
+                                    DrawSprite(fgDs, sender, bitmap, sprite, MaskOf(sprite), 1.0f, HeldWaterOf(sprite), seconds);
                                 }
 
                                 using var effect = new BlendEffect
@@ -601,7 +606,7 @@ public sealed partial class GameCanvasView
                             {
                                 // Standard rendering: draw straight onto the accumulated scene
                                 using var ds = accumulator.CreateDrawingSession();
-                                DrawSprite(ds, sender, bitmap, sprite, MaskOf(sprite));
+                                DrawSprite(ds, sender, bitmap, sprite, MaskOf(sprite), 1.0f, HeldWaterOf(sprite), seconds);
                             }
                         }
 
@@ -818,6 +823,61 @@ public sealed partial class GameCanvasView
         return cut;
     }
 
+    // the held water's shader, read once from the library
+    private static byte[]? _heldWaterShader;
+
+    // the picture with its held water drawn in: the water image is cut to the same viewport, so it lines up with the
+    // picture pixel for pixel (see Shaders\HeldWater.hlsl)
+    private static ICanvasImage HoldWater(ICanvasResourceCreator sender, ICanvasImage image, CanvasBitmap water, Rect viewport,
+        PictureBox sprite, float dpi, double seconds, List<IDisposable> disposables)
+    {
+        var cut = new CanvasRenderTarget(sender, (float) viewport.Width, (float) viewport.Height, dpi);
+        disposables.Add(cut);
+        using (var ds = cut.CreateDrawingSession())
+        {
+            ds.Clear(Colors.Transparent);
+            ds.Blend = CanvasBlend.Copy;
+            ds.DrawImage(water, new Rect(0, 0, viewport.Width, viewport.Height), viewport, 1.0f, CanvasImageInterpolation.NearestNeighbor);
+        }
+
+        if (_heldWaterShader is null)
+        {
+            using var stream = typeof(GameCanvasView).Assembly.GetManifestResourceStream("MercuryLibrary.Shaders.HeldWater.bin")
+                               ?? throw new InvalidOperationException("The held water shader isn't in the library.");
+            using var memory = new MemoryStream();
+            stream.CopyTo(memory);
+            _heldWaterShader = memory.ToArray();
+        }
+
+        var style = sprite.HeldWaterStyle ?? WaterStyle.ClearRiver;
+        var effect = new PixelShaderEffect(_heldWaterShader)
+        {
+            Source1 = image,
+            Source2 = cut,
+            Source2Mapping = SamplerCoordinateMapping.Offset,
+            Source2Interpolation = CanvasImageInterpolation.NearestNeighbor,
+            MaxSamplerOffset = 2
+        };
+        disposables.Add(effect);
+        var p = effect.Properties;
+        p["Level"] = sprite.HeldWaterLevel;
+        p["Time"] = (float) (seconds % 3000.0);
+        p["DeepPixels"] = sprite.HeldWaterDeep;
+        p["PixelScale"] = dpi / 96.0f;
+        p["Tint"] = style.Tint;
+        p["ShoreBrightness"] = style.ShoreBrightness;
+        p["ShoreReach"] = style.ShoreReach;
+        p["DeepStart"] = style.DeepStart;
+        p["DeepEnd"] = style.DeepEnd;
+        p["DeepColor"] = style.DeepColor;
+        p["Murk"] = style.Murk;
+        p["SurfaceColor"] = style.SurfaceColor;
+        p["GlintColor"] = style.GlintColor;
+        p["GlintSize"] = style.GlintSize;
+        p["GlintStretch"] = style.GlintStretch;
+        return effect;
+    }
+
     private CanvasRenderTarget DrawLightMap(ICanvasResourceCreatorWithDpi sender, CanvasRenderTarget scene, LightMap lightMap,
         PictureBox[] sprites)
     {
@@ -844,9 +904,10 @@ public sealed partial class GameCanvasView
         return lit;
     }
 
-    // opacity scales the sprite's own opacity (a light's glow is drawn at a share of it)
+    // opacity scales the sprite's own opacity (a light's glow is drawn at a share of it). heldWater is the sprite's held
+    // water image, drawn at the clock's seconds
     private static void DrawSprite(CanvasDrawingSession session, ICanvasResourceCreator sender, CanvasBitmap bitmap,
-        PictureBox sprite, CanvasBitmap? mask, float opacity = 1.0f)
+        PictureBox sprite, CanvasBitmap? mask, float opacity = 1.0f, CanvasBitmap? heldWater = null, double seconds = 0.0)
     {
         var viewport = sprite.Viewport ?? new Rect(0, 0, bitmap.Size.Width, bitmap.Size.Height);
         var disposables = new List<IDisposable>();
@@ -868,6 +929,12 @@ public sealed partial class GameCanvasView
             if (mask is not null)
             {
                 image = Masked(sender, image, mask, sprite.MaskViewport, viewport, bitmap.Dpi, disposables);
+            }
+
+            // Held water: the water standing inside the picture, before anything recolours or moves the pixels
+            if (heldWater is not null && sprite.HeldWaterLevel > 0.0f)
+            {
+                image = HoldWater(sender, image, heldWater, viewport, sprite, bitmap.Dpi, seconds, disposables);
             }
 
             // Waterline: only the part above (or below) the water's surface

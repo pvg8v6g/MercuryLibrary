@@ -62,6 +62,17 @@
                 <CheckBox Content="Show the ground over the water"
                           IsChecked="{x:Bind ViewModel.ShowGround, Mode=TwoWay}" />
 
+                <TextBlock Text="Trough"
+                           Style="{ThemeResource SubtitleTextBlockStyle}" />
+                <TextBlock Text="A prop that holds water. The water is drawn inside the picture from its water image, under the front rim and over the floor at every level, in the chosen style."
+                           TextWrapping="Wrap"
+                           Opacity="0.8" />
+                <Slider Minimum="0" Maximum="1" StepFrequency="0.01"
+                        Value="{x:Bind ViewModel.TroughFill, Mode=TwoWay}" />
+                <Button Content="Fill / empty the trough"
+                        HorizontalAlignment="Stretch"
+                        Command="{x:Bind ViewModel.FillTroughCommand}" />
+
                 <TextBlock Text="Splashes"
                            Style="{ThemeResource SubtitleTextBlockStyle}" />
                 <TextBlock Text="Click the water to splash. 0.3 is a footstep, 1 a stone dropped in, 2 a boulder; from 0.7 up drops fly out too."

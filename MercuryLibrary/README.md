@@ -9,7 +9,7 @@ update loops within a modern Windows application using MVVM patterns.
 
 ### Version
 
-Current version: `1.0.35`
+Current version: `1.0.36`
 
 ### Features
 
@@ -51,10 +51,16 @@ Current version: `1.0.35`
  - **Bodies of water (v1.0.34)**: water regions can belong to a named body of water, each with its own level (`Water.SetLevel(body, level)`). Regions in the same body fill and drain together, so a canal and its lake drawn as several rectangles move as one, while two canals that don't touch can drain separately.
  - **Water splashes (v1.0.33)**: `Water.Splash(x, y, size)` sends rings out across the water from a point, for a footstep or something dropped in. The rings bend and shade the floor under them rather than drawing lines, break up along their length and drift with the current; bigger splashes churn the water where they go in and throw up drops (`Water.Spray`). `Water.DepthAt(x, y)` says how deep the water is at a point, so a game can tell who is standing in it.
  - **Water (v1.0.32)**: `Water` draws water from code with a pixel shader, so there are no animation frames or masks to make. Give it stretches of water (`WaterRegion`: a floor, the height of its banks, a flow and a shore width) and a `Level`: wherever the level is above the floor there's water, as deep as the difference. The floor shows through, tinted by depth, bright and clear along the shore and falling away into the dark, and bent by the swell. Rivers carry their glints downstream. Changing `Level` over time fills or drains it while you watch, and the ground it leaves stays wet for a while. Optional shoreline ripples light the floor along the shore. `WaterStyle` has presets for the sea, a clear river, a cave pool, a swamp and the cold grey of a dam.
+ - **Held water (v1.0.36)**: a `PictureBox` can hold water inside it, such as a trough, a barrel or a fountain's basin. Give it a water image made with the picture (`HeldWaterPath`) and a `HeldWaterLevel`, and the water is drawn inside the picture in a `WaterStyle`, under its front rim and over its floor at every level, so raising the level fills it while you watch.
  - **Masks (v1.0.31)**: a `PictureBox` can be cut by a greyscale mask image (`MaskPath`): white shows the picture, black or transparent hides it and grey shows it partly. `MaskViewport` picks the part of the mask laid over the picture, so one big mask can cut many tiles. It lets a repeating animated picture show only where it belongs, such as foam along one shore or light ripples in the shallows.
 
 ### Changes
 
+- 1.0.36
+  - Added held water: `PictureBox.HeldWaterPath`, `HeldWaterLevel`, `HeldWaterStyle` and `HeldWaterDeep`. The water image is the same size as the picture and lined up with it: water shows at a pixel when the water's height is above its red and no higher than its green (in the picture's pixels, 0 to 255), with blue set where water can show at all. An art pipeline can make it from a 3D model by following each pixel's view ray, so the rim covers the water and the floor and back wall sit under it at every level. A level at or below 0 holds none.
+  - Under held water the picture is tinted like the floor under a `Water` in the same `WaterStyle` (null is a clear river): clear and bright in the shallows, falling away into the style's deep colour over `HeldWaterDeep` pixels (default 40). The surface's light and slow drifting glints go on top, with a thin line of light where the water meets the far wall.
+  - New shader `Shaders\HeldWater.hlsl` (built by `build_shaders.bat` into `HeldWater.bin`, embedded like the others).
+  - The water demo has a trough on the bank with a fill slider and a button that fills or empties it over two seconds, in the style picked for the river.
 - 1.0.35
   - The bright, clear shallows reach across all the shallow water again instead of only `ShallowWidth` from the waterline. `ShallowWidth` now limits only the shoreline ripples.
   - The shallows' brightening is feathered twice as wide, centred where it used to fade, so it melts into the water.
@@ -426,6 +432,22 @@ if (water.DepthAt(feetX, feetY) > 0.02f) water.Splash(feetX, feetY, 0.3f);
 
 // something dropped in: rings, a churn where it went in and drops flying out
 water.Splash(x, y, 1.0f);
+```
+
+Held water, for a prop that holds water (a trough, a barrel, a fountain's basin):
+
+```csharp
+// the water image comes from the art pipeline with the picture; its floor and spill heights (pixels) come with it
+var trough = new PictureBox
+{
+    ImagePath = "Props/trough.png",
+    HeldWaterPath = "Props/trough_water.png",
+    HeldWaterStyle = WaterStyle.ClearRiver
+};
+Sprites.Add(trough);
+
+// each update while filling: raise the water from the floor to the spill height
+trough.HeldWaterLevel = floor + (spill - floor) * progress;
 ```
 
 #### Lightning
