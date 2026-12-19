@@ -519,52 +519,13 @@ public sealed partial class GameCanvasView
                                 continue;
                             }
 
-                            // water covers the floor drawn before it
-                            if (sprite is Water water)
-                            {
-                                water.Draw(sender, accumulator, seconds);
-                                continue;
-                            }
-
-                            // a waterfall comes down over the wall drawn before it
-                            if (sprite is Waterfall waterfall)
-                            {
-                                Clipped(sender, accumulator, waterfall, () => waterfall.Draw(sender, accumulator, seconds));
-                                continue;
-                            }
-
-                            // the drops splashes throw up, over everything before it
-                            if (sprite is WaterSpray spray)
-                            {
-                                spray.Draw(accumulator, seconds);
-                                continue;
-                            }
+                            // pictures drawn from code (water, waterfalls, spray, lightning, fog, smoke)
+                            if (SceneDrawing.Draw(sprite, sender, accumulator, seconds)) continue;
 
                             // a distortion bends everything drawn before it
                             if (sprite is Distortion distortion)
                             {
-                                Clipped(sender, accumulator, distortion, () => Distort(sender, accumulator, distortion, seconds));
-                                continue;
-                            }
-
-                            // lightning adds its light onto the scene
-                            if (sprite is Lightning lightning)
-                            {
-                                lightning.Draw(sender, accumulator);
-                                continue;
-                            }
-
-                            // fog drifts over the scene
-                            if (sprite is Fog fog)
-                            {
-                                fog.Draw(sender, accumulator, seconds);
-                                continue;
-                            }
-
-                            // smoke draws its puffs over the scene
-                            if (sprite is Smoke smoke)
-                            {
-                                smoke.Draw(sender, accumulator);
+                                SceneDrawing.Clipped(sender, accumulator, distortion, () => Distort(sender, accumulator, distortion, seconds));
                                 continue;
                             }
 
@@ -665,59 +626,6 @@ public sealed partial class GameCanvasView
     // pull in emptiness
     // a sprite that paints straight onto the scene, kept inside its Clip shape: the scene is kept from before, the sprite
     // draws, then outside the shape the scene from before goes back
-    private static void Clipped(ICanvasResourceCreatorWithDpi sender, CanvasRenderTarget scene, PictureBox sprite, Action draw)
-    {
-        if (sprite.Clip is not { Count: >= 3 } clip)
-        {
-            draw();
-            return;
-        }
-
-        var size = scene.Size;
-        using var before = new CanvasRenderTarget(sender, (float) size.Width, (float) size.Height, scene.Dpi);
-        using (var ds = before.CreateDrawingSession())
-        {
-            ds.Blend = CanvasBlend.Copy;
-            ds.DrawImage(scene);
-        }
-
-        draw();
-
-        // the shape on the canvas, and the rest of the canvas round it
-        var scaleX = sprite.ScaleX <= 0 ? 1.0f : sprite.ScaleX;
-        var scaleY = sprite.ScaleY <= 0 ? 1.0f : sprite.ScaleY;
-        var corners = clip.Select(p => new Vector2(sprite.X + (p.X * scaleX), sprite.Y + (p.Y * scaleY))).ToArray();
-        using var shape = Microsoft.Graphics.Canvas.Geometry.CanvasGeometry.CreatePolygon(sender, corners);
-        using var screen = Microsoft.Graphics.Canvas.Geometry.CanvasGeometry.CreateRectangle(sender, 0, 0, (float) size.Width, (float) size.Height);
-        using var outside = screen.CombineWith(shape, Matrix3x2.Identity, Microsoft.Graphics.Canvas.Geometry.CanvasGeometryCombine.Exclude);
-        using var inMask = Mask(sender, size, scene.Dpi, shape);
-        using var outMask = Mask(sender, size, scene.Dpi, outside);
-
-        // inside the shape what the sprite drew, outside it the scene from before (premultiplied, so the two add up)
-        using var after = new CanvasRenderTarget(sender, (float) size.Width, (float) size.Height, scene.Dpi);
-        using (var ds = after.CreateDrawingSession())
-        {
-            ds.Blend = CanvasBlend.Copy;
-            ds.DrawImage(scene);
-        }
-
-        using var drawn = new AlphaMaskEffect { Source = after, AlphaMask = inMask };
-        using var kept = new AlphaMaskEffect { Source = before, AlphaMask = outMask };
-        using var both = new ArithmeticCompositeEffect { Source1 = drawn, Source2 = kept, MultiplyAmount = 0, Source1Amount = 1, Source2Amount = 1, Offset = 0 };
-        using var result = scene.CreateDrawingSession();
-        result.Blend = CanvasBlend.Copy;
-        result.DrawImage(both);
-    }
-
-    private static CanvasRenderTarget Mask(ICanvasResourceCreatorWithDpi sender, Size size, float dpi, Microsoft.Graphics.Canvas.Geometry.CanvasGeometry geometry)
-    {
-        var mask = new CanvasRenderTarget(sender, (float) size.Width, (float) size.Height, dpi);
-        using var ds = mask.CreateDrawingSession();
-        ds.Clear(Colors.Transparent);
-        ds.FillGeometry(geometry, Colors.White);
-        return mask;
-    }
-
     private static void Distort(ICanvasResourceCreatorWithDpi sender, CanvasRenderTarget scene, Distortion distortion, double seconds)
     {
         if (distortion.Strength == 0.0f) return;

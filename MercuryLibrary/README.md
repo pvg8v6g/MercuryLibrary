@@ -9,7 +9,7 @@ update loops within a modern Windows application using MVVM patterns.
 
 ### Version
 
-Current version: `1.0.38`
+Current version: `1.0.39`
 
 ### Features
 
@@ -51,6 +51,7 @@ Current version: `1.0.38`
  - **Bodies of water (v1.0.34)**: water regions can belong to a named body of water, each with its own level (`Water.SetLevel(body, level)`). Regions in the same body fill and drain together, so a canal and its lake drawn as several rectangles move as one, while two canals that don't touch can drain separately.
  - **Water splashes (v1.0.33)**: `Water.Splash(x, y, size)` sends rings out across the water from a point, for a footstep or something dropped in. The rings bend and shade the floor under them rather than drawing lines, break up along their length and drift with the current; bigger splashes churn the water where they go in and throw up drops (`Water.Spray`). `Water.DepthAt(x, y)` says how deep the water is at a point, so a game can tell who is standing in it.
  - **Water (v1.0.32)**: `Water` draws water from code with a pixel shader, so there are no animation frames or masks to make. Give it stretches of water (`WaterRegion`: a floor, the height of its banks, a flow and a shore width) and a `Level`: wherever the level is above the floor there's water, as deep as the difference. The floor shows through, tinted by depth, bright and clear along the shore and falling away into the dark, and bent by the swell. Rivers carry their glints downstream. Changing `Level` over time fills or drains it while you watch, and the ground it leaves stays wet for a while. Optional shoreline ripples light the floor along the shore. `WaterStyle` has presets for the sea, a clear river, a cave pool, a swamp and the cold grey of a dam.
+ - **Drawing a scene off screen (v1.0.39)**: `SceneDrawing.Draw` draws any picture made from code (`Water`, `Waterfall`, `WaterSpray`, `Fog`, `Smoke`, `Lightning`) onto your own render target exactly as `GameCanvasView` does, so a scene can be saved as an image with its water and waterfalls in it.
  - **Shaped areas (v1.0.38)**: a water region can have an `Outline`, its corners in order round its edge, so a lake, a bend or a slanted bank isn't stuck to a rectangle: the water is only inside the shape and its shore slopes in from the shape's edge. A `Waterfall` or a `Distortion` such as `HeatHaze` can be given a `Clip` shape and only shows inside it.
  - **Walking behind map art (v1.0.37)**: pre-rendered map art with heights (`SceneHeights`) decides who is in front pixel by pixel, with no hand-cut layer over the player. Put a `SceneDepth` after the art and give pictures a `GroundRow` (where they stand on the ground); each is hidden wherever the art stands nearer the camera. A character walks behind a cliff, under an arch or behind a wall, and in front of it when they're in front.
  - **Terrain heights for water (v1.0.37)**: give a `Water` the height of the ground under every pixel (`Water.Heights`, a `SceneHeights` read from a file made with the map art) and it fills the real terrain: wherever a region's level is above the ground there's water, with a sharp shore wherever the level meets it. Raising the level climbs the real banks, lowering it pulls back down the real slopes and leaves a wet band that dries. Optional: without heights water works as before.
@@ -58,6 +59,9 @@ Current version: `1.0.38`
  - **Masks (v1.0.31)**: a `PictureBox` can be cut by a greyscale mask image (`MaskPath`): white shows the picture, black or transparent hides it and grey shows it partly. `MaskViewport` picks the part of the mask laid over the picture, so one big mask can cut many tiles. It lets a repeating animated picture show only where it belongs, such as foam along one shore or light ripples in the shallows.
 
 ### Changes
+
+- 1.0.39
+  - Added `SceneDrawing.Draw(sprite, sender, scene, seconds)`: draws a `Water`, `Waterfall` (honouring its `Clip`), `WaterSpray`, `Fog`, `Smoke` or `Lightning` onto any `CanvasRenderTarget` over what is already on it, at a time on the canvas clock, and returns false for anything else (images are drawn by the caller). `GameCanvasView` draws those pictures through it too, so an off-screen picture matches the canvas. Place the sprites (X, Y, scale) for the target before drawing, as on the canvas.
 
 - 1.0.38
   - Added `WaterRegion.Outline` (optional, the last parameter): the region's corners in order round its edge, in map pixels from the water's top left like `Bounds`, which should be the box round them. Only field texels whose middle is inside the shape are water, so the sloping shore, the flow and everything else follow its edge. None, or fewer than three corners, is the whole of `Bounds` as before.
@@ -578,6 +582,22 @@ transition.Progress = Math.Min(1, transition.Progress + 1 / 60f);
 // caught from behind: the screen turns red over the first fifth
 transition.TintColor = Color.FromArgb(255, 255, 40, 30);
 transition.TintStrength = Math.Min(1, transition.Progress / 0.2f) * 0.85f;
+```
+
+#### Drawing a Scene Off Screen
+
+```csharp
+// a map saved as a PNG with its water in it: images are drawn by hand, pictures made from code by SceneDrawing
+var device = CanvasDevice.GetSharedDevice();
+using var scene = new CanvasRenderTarget(device, 1008, 1008, 96);
+using (var ds = scene.CreateDrawingSession()) ds.Clear(Colors.Transparent);
+foreach (var sprite in sprites)
+{
+    if (SceneDrawing.Draw(sprite, scene, scene, seconds: 10)) continue;
+    using var ds = scene.CreateDrawingSession();
+    ds.DrawImage(bitmaps[sprite.ImagePath], sprite.X, sprite.Y);
+}
+await scene.SaveAsync(path, CanvasBitmapFileFormat.Png);
 ```
 
 ### Dependencies
