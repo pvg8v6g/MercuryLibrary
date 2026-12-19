@@ -61,6 +61,8 @@
 
                 <CheckBox Content="Show Heat Haze (under the picture)"
                           IsChecked="{x:Bind ViewModel.ShowHeatHaze, Mode=TwoWay}" />
+                <CheckBox Content="Heat Haze shaped (a diamond)"
+                          IsChecked="{x:Bind ViewModel.HazeShaped, Mode=TwoWay}" />
 
                 <TextBlock Text="Strength (pixels)" />
                 <Slider Minimum="0" Maximum="20" StepFrequency="0.5"

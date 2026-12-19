@@ -1,3 +1,4 @@
+using System.Numerics;
 using Windows.Foundation;
 using Windows.UI;
 using MercuryLibrary.Enumerations;
@@ -124,6 +125,30 @@ public class PictureBox : PropertyChangedUpdater
     // the part of the mask laid over the picture's viewport, in the mask's own size (it's stretched to fit).
     // Parts outside the mask image are hidden. With no area the whole mask is stretched over the picture
     public Rect? MaskViewport
+    {
+        get;
+        set => SetField(ref field, value);
+    }
+
+    /// <summary>
+    /// A shape the picture only shows inside: its corners in order round the edge, in the picture's own pixels from its top
+    /// left (scaled and placed with it, like its size). Used by the sprites that paint straight onto the scene, a
+    /// <see cref="Waterfall"/> and a <see cref="Distortion"/> such as <see cref="HeatHaze"/>: outside the shape the scene
+    /// stays as it was. None, or fewer than three corners, shows it whole.
+    /// </summary>
+    public IReadOnlyList<Vector2>? Clip
+    {
+        get;
+        set => SetField(ref field, value);
+    }
+
+    /// <summary>
+    /// Where this picture stands on the ground, as a map row (map pixels from the top of the art a <see cref="SceneDepth"/>
+    /// describes): for a character, the row of their feet plus the height of the surface they stand on lifted the same
+    /// way the art is. With a SceneDepth before it in the Sprites, the picture is hidden wherever the map art over it
+    /// stands nearer the camera (a lower row). Ties go to the picture. Null is never hidden this way.
+    /// </summary>
+    public float? GroundRow
     {
         get;
         set => SetField(ref field, value);

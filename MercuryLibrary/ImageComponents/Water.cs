@@ -21,8 +21,11 @@ namespace MercuryLibrary.ImageComponents;
 /// together (a canal and the lake it runs into, drawn as a few rectangles). None uses the water's own Level</param>
 /// <param name="Rough">rapids, 0 (none) to 1: standing waves that stay put over the rocks while the water runs through
 /// them, and pale lumps of churned water carried downstream. Give the region a fast Flow too</param>
+/// <param name="Outline">a shape for the region: its corners in order round the edge, map pixels from the water's top
+/// left like Bounds (which should be the box round them). The water is only inside it, and the shore slopes in from its
+/// edge. None, or fewer than three corners, is the whole of Bounds</param>
 public sealed record WaterRegion(Rect Bounds, float Floor, float Bank, Vector2 Flow, float Shore = 32.0f, string? Body = null,
-    float Rough = 0.0f);
+    float Rough = 0.0f, IReadOnlyList<Vector2>? Outline = null);
 
 /// <summary>
 /// Water drawn from code. Put it in the canvas' Sprites like any picture, after the floor it covers (an underlayment
@@ -124,6 +127,12 @@ public class Water : PictureBox
     private CanvasDevice? _levelDevice;
     private bool _levelBitmapDirty = true;
 
+    // the ground's own heights (optional), and their picture for the shader: red the height between HeightMin and
+    // HeightMin + HeightRange, blue 1 where there is one
+    private SceneHeights? _heights;
+    private CanvasBitmap? _heightBitmap;
+    private CanvasDevice? _heightDevice;
+
     #endregion
 
     #region Properties
@@ -155,6 +164,32 @@ public class Water : PictureBox
             lock (_lock)
             {
                 _regions = [.. value];
+                _fieldDirty = true;
+            }
+
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>
+    /// The ground's own heights under the water, the same size as the water (map pixels) and lined up with it, in the
+    /// regions' units (see <see cref="SceneHeights"/>). Optional: inside a region, every pixel with a height is under
+    /// water wherever its body's level is above that height, in place of the region's Floor, Bank and Shore, so the
+    /// water fills the real terrain and its shore is wherever the level meets it. The regions still say where water
+    /// can be: a pixel outside every region is never water, however low. Pixels with no height, and water with no
+    /// heights at all, use the regions' floors as before.
+    /// </summary>
+    public SceneHeights? Heights
+    {
+        get => _heights;
+        set
+        {
+            lock (_lock)
+            {
+                if (ReferenceEquals(_heights, value)) return;
+                _heights = value;
+                _heightBitmap?.Dispose();
+                _heightBitmap = null;
                 _fieldDirty = true;
             }
 
@@ -260,7 +295,7 @@ public class Water : PictureBox
             if (_bed.Length == 0) return 0;
 
             UpdateLevelTexels();
-            return Sample(_levelTexels, x, y) - Sample(_bed, x, y);
+            return Sample(_levelTexels, x, y) - BedAt(x, y);
         }
     }
 
@@ -277,7 +312,7 @@ public class Water : PictureBox
             if (_bed.Length == 0) return Vector2.Zero;
 
             UpdateLevelTexels();
-            if (Sample(_levelTexels, x, y) - Sample(_bed, x, y) <= 0) return Vector2.Zero;
+            if (Sample(_levelTexels, x, y) - BedAt(x, y) <= 0) return Vector2.Zero;
             return new Vector2(Sample(_flowX, x, y), Sample(_flowY, x, y));
         }
     }
@@ -448,6 +483,21 @@ public class Water : PictureBox
                 }
             }
 
+            // the ground's heights laid over the scene the same way, pixel for pixel (none outside them, and without heights)
+            using var heightTarget = new CanvasRenderTarget(sender, (float) screen.Width, (float) screen.Height, scene.Dpi,
+                DirectXPixelFormat.R16G16B16A16Float, CanvasAlphaMode.Premultiplied);
+            using (var ds = heightTarget.CreateDrawingSession())
+            {
+                ds.Clear(Color.FromArgb(255, 255, 0, 0));
+                var heights = HeightBitmap(scene.Device);
+                if (heights is not null)
+                {
+                    ds.Blend = CanvasBlend.Copy;
+                    ds.DrawImage(heights, new Rect(X, Y, Width * ScaleX, Height * ScaleY), new Rect(0, 0, _heights!.Width, _heights.Height), 1.0f,
+                        CanvasImageInterpolation.Linear);
+                }
+            }
+
             // the scene's edge stretched outward, so the wobble at the edge of the screen doesn't pull in emptiness
             using var border = new BorderEffect { Source = scene, ExtendX = CanvasEdgeBehavior.Clamp, ExtendY = CanvasEdgeBehavior.Clamp };
             var dpiScale = scene.Dpi / 96.0f;
@@ -473,6 +523,10 @@ public class Water : PictureBox
             effect.Source4 = waveBorder;
             effect.Source4Mapping = SamplerCoordinateMapping.Offset;
             effect.Source4Interpolation = CanvasImageInterpolation.Linear;
+            using var heightBorder = new BorderEffect { Source = heightTarget, ExtendX = CanvasEdgeBehavior.Clamp, ExtendY = CanvasEdgeBehavior.Clamp };
+            effect.Source5 = heightBorder;
+            effect.Source5Mapping = SamplerCoordinateMapping.Offset;
+            effect.Source5Interpolation = CanvasImageInterpolation.Linear;
             SetProperties(effect, style, seconds, dpiScale, pixelScale);
 
             try
@@ -494,6 +548,7 @@ public class Water : PictureBox
                 effect.Source2 = null;
                 effect.Source3 = null;
                 effect.Source4 = null;
+                effect.Source5 = null;
             }
         }
     }
@@ -509,6 +564,9 @@ public class Water : PictureBox
         p["BedMin"] = _bedMin;
         p["BedRange"] = _bedRange;
         p["MaxFlow"] = _maxFlow;
+        p["HasHeights"] = _heights is null ? 0.0f : 1.0f;
+        p["HeightMin"] = _heights?.Min ?? 0.0f;
+        p["HeightRange"] = HeightRange;
         p["Origin"] = new Vector2(X * dpiScale, Y * dpiScale);
         p["PixelScale"] = pixelScale;
 
@@ -885,6 +943,7 @@ public class Water : PictureBox
         for (var r = 0; r < _regions.Count; r++)
         {
             var b = _regions[r].Bounds;
+            var outline = _regions[r].Outline is { Count: >= 3 } shape ? shape : null;
             var x0 = Math.Max(0, (int) Math.Floor(b.X / TexelSize));
             var x1 = Math.Min(columns - 1, (int) Math.Ceiling((b.X + b.Width) / TexelSize));
             var y0 = Math.Max(0, (int) Math.Floor(b.Y / TexelSize));
@@ -896,7 +955,9 @@ public class Water : PictureBox
                 for (var x = x0; x <= x1; x++)
                 {
                     var cx = (x + 0.5) * TexelSize;
-                    if (cx >= b.X && cx < b.X + b.Width) owner[(y * columns) + x] = r;
+                    if (cx < b.X || cx >= b.X + b.Width) continue;
+                    if (outline is not null && !Shapes.Inside(outline, (float) cx, (float) cy)) continue;
+                    owner[(y * columns) + x] = r;
                 }
             }
         }
@@ -952,6 +1013,32 @@ public class Water : PictureBox
 
         // smoothed among the water texels, so neighbouring regions run into each other without a seam
         Soften(bed, owner, columns, rows, 2);
+
+        // the ground's own heights, where there are any, are the floor: each water texel the average of its pixels,
+        // so depths, waves and ripples follow the real terrain. Dry land is above the highest of them
+        if (_heights is { } heights)
+        {
+            var highest = float.MinValue;
+            for (var i = 0; i < count; i++)
+            {
+                if (owner[i] < 0) continue;
+                var ground = TexelHeight(heights, i % columns, i / columns);
+                if (float.IsNaN(ground)) continue;
+                bed[i] = ground;
+                highest = Math.Max(highest, ground);
+            }
+
+            if (highest + 1.0f > dry)
+            {
+                dry = highest + 1.0f;
+                _dry = dry;
+                for (var i = 0; i < count; i++)
+                {
+                    if (owner[i] < 0) bed[i] = dry;
+                }
+            }
+        }
+
         Soften(flowX, owner, columns, rows, 12);
         Soften(flowY, owner, columns, rows, 12);
         Soften(rough, owner, columns, rows, 6);
@@ -985,6 +1072,73 @@ public class Water : PictureBox
         _flowY = flowY;
         _rough = rough;
     }
+
+    // the heights' pixels under a point of the water (map pixels), stretched if the heights aren't the water's size
+    private float HeightAt(SceneHeights heights, float x, float y)
+    {
+        var sx = Width > 0 ? heights.Width / Width : 1.0f;
+        var sy = Height > 0 ? heights.Height / Height : 1.0f;
+        return heights.At(x * sx, y * sy);
+    }
+
+    // the average height of the pixels a field texel covers, NaN when none of them has one
+    private float TexelHeight(SceneHeights heights, int tx, int ty)
+    {
+        var sum = 0.0f;
+        var count = 0;
+        for (var y = 0; y < TexelSize; y++)
+        {
+            for (var x = 0; x < TexelSize; x++)
+            {
+                var h = HeightAt(heights, (tx * TexelSize) + x + 0.5f, (ty * TexelSize) + y + 0.5f);
+                if (float.IsNaN(h)) continue;
+                sum += h;
+                count++;
+            }
+        }
+
+        return count == 0 ? float.NaN : sum / count;
+    }
+
+    // the floor at a point (map pixels): the ground's own height where there is one, else the regions' floor
+    private float BedAt(float x, float y)
+    {
+        if (_heights is { } heights && HeightAt(heights, x, y) is var h && !float.IsNaN(h)) return h;
+        return Sample(_bed, x, y);
+    }
+
+    // the heights as a picture the shader reads pixel for pixel: red the height between HeightMin and HeightMin +
+    // HeightRange, blue 1 where there is one (no height reads as the top of the range)
+    private CanvasBitmap? HeightBitmap(CanvasDevice device)
+    {
+        if (_heights is not { } heights) return null;
+        if (_heightBitmap is not null && ReferenceEquals(_heightDevice, device)) return _heightBitmap;
+
+        var range = HeightRange;
+        var values = new Half[heights.Width * heights.Height * 4];
+        for (var y = 0; y < heights.Height; y++)
+        {
+            for (var x = 0; x < heights.Width; x++)
+            {
+                var h = heights[x, y];
+                var i = ((y * heights.Width) + x) * 4;
+                var none = float.IsNaN(h);
+                values[i + 0] = (Half) (none ? 1.0f : Math.Clamp((h - heights.Min) / range, 0, 1));
+                values[i + 1] = (Half) 0.0f;
+                values[i + 2] = (Half) (none ? 0.0f : 1.0f);
+                values[i + 3] = (Half) 1.0f;
+            }
+        }
+
+        _heightBitmap?.Dispose();
+        var pixels = MemoryMarshal.AsBytes(values.AsSpan()).ToArray();
+        _heightBitmap = CanvasBitmap.CreateFromBytes(device, pixels, heights.Width, heights.Height, DirectXPixelFormat.R16G16B16A16Float, 96,
+            CanvasAlphaMode.Premultiplied);
+        _heightDevice = device;
+        return _heightBitmap;
+    }
+
+    private float HeightRange => _heights is { } heights ? Math.Max(heights.Max - heights.Min, 0.001f) : 1.0f;
 
     // texels to the nearest dry texel (a two pass chamfer distance, close enough to round)
     private static float[] ShoreDistance(int[] owner, int columns, int rows)

@@ -109,6 +109,14 @@
             <local:WaterPage />
         </TabViewItem>
 
+        <TabViewItem Header="Terrain Water" IsClosable="False">
+            <local:TerrainWaterPage />
+        </TabViewItem>
+
+        <TabViewItem Header="Walk Behind" IsClosable="False">
+            <local:WalkBehindPage />
+        </TabViewItem>
+
         <TabViewItem Header="Waterfall" IsClosable="False">
             <local:FallsPage />
         </TabViewItem>

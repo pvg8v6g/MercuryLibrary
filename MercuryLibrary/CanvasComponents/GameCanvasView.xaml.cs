@@ -478,6 +478,10 @@ public sealed partial class GameCanvasView
                         var seconds = args.Timing.TotalTime.TotalSeconds;
                         var lightMap = spriteSnapshot.OfType<LightMap>().FirstOrDefault();
                         _effekseer.BeginFrame(sender.Device, seconds);
+
+                        // the ground rows of the map art, once a SceneDepth is reached: pictures after it with a
+                        // GroundRow are hidden where the art stands nearer the camera
+                        CanvasRenderTarget? groundRows = null;
                         foreach (var sprite in spriteSnapshot)
                         {
                             // the darkness, pushed back by every light in the sprites
@@ -507,6 +511,14 @@ public sealed partial class GameCanvasView
                                 continue;
                             }
 
+                            // who is in front, for the pictures after it
+                            if (sprite is SceneDepth depth)
+                            {
+                                groundRows?.Dispose();
+                                groundRows = GroundRows(sender, accumulator, depth);
+                                continue;
+                            }
+
                             // water covers the floor drawn before it
                             if (sprite is Water water)
                             {
@@ -517,7 +529,7 @@ public sealed partial class GameCanvasView
                             // a waterfall comes down over the wall drawn before it
                             if (sprite is Waterfall waterfall)
                             {
-                                waterfall.Draw(sender, accumulator, seconds);
+                                Clipped(sender, accumulator, waterfall, () => waterfall.Draw(sender, accumulator, seconds));
                                 continue;
                             }
 
@@ -531,7 +543,7 @@ public sealed partial class GameCanvasView
                             // a distortion bends everything drawn before it
                             if (sprite is Distortion distortion)
                             {
-                                Distort(sender, accumulator, distortion, seconds);
+                                Clipped(sender, accumulator, distortion, () => Distort(sender, accumulator, distortion, seconds));
                                 continue;
                             }
 
@@ -582,7 +594,7 @@ public sealed partial class GameCanvasView
                                 using (var fgDs = foreground.CreateDrawingSession())
                                 {
                                     fgDs.Clear(Colors.Transparent);
-                                    DrawSprite(fgDs, sender, bitmap, sprite, MaskOf(sprite), 1.0f, HeldWaterOf(sprite), seconds);
+                                    DrawSprite(fgDs, sender, bitmap, sprite, MaskOf(sprite), 1.0f, HeldWaterOf(sprite), seconds, groundRows);
                                 }
 
                                 using var effect = new BlendEffect
@@ -606,11 +618,12 @@ public sealed partial class GameCanvasView
                             {
                                 // Standard rendering: draw straight onto the accumulated scene
                                 using var ds = accumulator.CreateDrawingSession();
-                                DrawSprite(ds, sender, bitmap, sprite, MaskOf(sprite), 1.0f, HeldWaterOf(sprite), seconds);
+                                DrawSprite(ds, sender, bitmap, sprite, MaskOf(sprite), 1.0f, HeldWaterOf(sprite), seconds, groundRows);
                             }
                         }
 
                         _effekseer.EndFrame(sender.Device);
+                        groundRows?.Dispose();
                     }
 
                     // Draw the final accumulated result to the screen
@@ -650,6 +663,61 @@ public sealed partial class GameCanvasView
     // bends the scene inside the distortion's area: the area is redrawn from the scene through the displacement map,
     // then copied back over itself. The scene's edge is stretched outward so a wave at the edge of the screen doesn't
     // pull in emptiness
+    // a sprite that paints straight onto the scene, kept inside its Clip shape: the scene is kept from before, the sprite
+    // draws, then outside the shape the scene from before goes back
+    private static void Clipped(ICanvasResourceCreatorWithDpi sender, CanvasRenderTarget scene, PictureBox sprite, Action draw)
+    {
+        if (sprite.Clip is not { Count: >= 3 } clip)
+        {
+            draw();
+            return;
+        }
+
+        var size = scene.Size;
+        using var before = new CanvasRenderTarget(sender, (float) size.Width, (float) size.Height, scene.Dpi);
+        using (var ds = before.CreateDrawingSession())
+        {
+            ds.Blend = CanvasBlend.Copy;
+            ds.DrawImage(scene);
+        }
+
+        draw();
+
+        // the shape on the canvas, and the rest of the canvas round it
+        var scaleX = sprite.ScaleX <= 0 ? 1.0f : sprite.ScaleX;
+        var scaleY = sprite.ScaleY <= 0 ? 1.0f : sprite.ScaleY;
+        var corners = clip.Select(p => new Vector2(sprite.X + (p.X * scaleX), sprite.Y + (p.Y * scaleY))).ToArray();
+        using var shape = Microsoft.Graphics.Canvas.Geometry.CanvasGeometry.CreatePolygon(sender, corners);
+        using var screen = Microsoft.Graphics.Canvas.Geometry.CanvasGeometry.CreateRectangle(sender, 0, 0, (float) size.Width, (float) size.Height);
+        using var outside = screen.CombineWith(shape, Matrix3x2.Identity, Microsoft.Graphics.Canvas.Geometry.CanvasGeometryCombine.Exclude);
+        using var inMask = Mask(sender, size, scene.Dpi, shape);
+        using var outMask = Mask(sender, size, scene.Dpi, outside);
+
+        // inside the shape what the sprite drew, outside it the scene from before (premultiplied, so the two add up)
+        using var after = new CanvasRenderTarget(sender, (float) size.Width, (float) size.Height, scene.Dpi);
+        using (var ds = after.CreateDrawingSession())
+        {
+            ds.Blend = CanvasBlend.Copy;
+            ds.DrawImage(scene);
+        }
+
+        using var drawn = new AlphaMaskEffect { Source = after, AlphaMask = inMask };
+        using var kept = new AlphaMaskEffect { Source = before, AlphaMask = outMask };
+        using var both = new ArithmeticCompositeEffect { Source1 = drawn, Source2 = kept, MultiplyAmount = 0, Source1Amount = 1, Source2Amount = 1, Offset = 0 };
+        using var result = scene.CreateDrawingSession();
+        result.Blend = CanvasBlend.Copy;
+        result.DrawImage(both);
+    }
+
+    private static CanvasRenderTarget Mask(ICanvasResourceCreatorWithDpi sender, Size size, float dpi, Microsoft.Graphics.Canvas.Geometry.CanvasGeometry geometry)
+    {
+        var mask = new CanvasRenderTarget(sender, (float) size.Width, (float) size.Height, dpi);
+        using var ds = mask.CreateDrawingSession();
+        ds.Clear(Colors.Transparent);
+        ds.FillGeometry(geometry, Colors.White);
+        return mask;
+    }
+
     private static void Distort(ICanvasResourceCreatorWithDpi sender, CanvasRenderTarget scene, Distortion distortion, double seconds)
     {
         if (distortion.Strength == 0.0f) return;
@@ -823,6 +891,58 @@ public sealed partial class GameCanvasView
         return cut;
     }
 
+    // the occlusion shader, read once from the library
+    private static byte[]? _occlusionShader;
+
+    // the map art's ground rows laid over the scene, pixel for pixel: red the map row the ground under each pixel stands
+    // at, far back where there's no art with heights
+    private static CanvasRenderTarget? GroundRows(ICanvasResourceCreatorWithDpi sender, CanvasRenderTarget scene, SceneDepth depth)
+    {
+        var rows = depth.RowsBitmap(scene.Device);
+        if (rows is null) return null;
+
+        var target = new CanvasRenderTarget(sender, (float) scene.Size.Width, (float) scene.Size.Height, scene.Dpi,
+            DirectXPixelFormat.R32G32B32A32Float, CanvasAlphaMode.Premultiplied);
+        using var ds = target.CreateDrawingSession();
+        ds.Clear(new Vector4(SceneDepth.Never, 0, 0, 1));
+        ds.Blend = CanvasBlend.Copy;
+        var placed = new Rect(depth.X, depth.Y, rows.SizeInPixels.Width * depth.ScaleX, rows.SizeInPixels.Height * depth.ScaleY);
+        ds.DrawImage(rows, placed, new Rect(0, 0, rows.SizeInPixels.Width, rows.SizeInPixels.Height), 1.0f, CanvasImageInterpolation.NearestNeighbor);
+        return target;
+    }
+
+    // the picture with the parts behind the map art taken away: the scene's ground rows are moved under the picture
+    // (it's drawn at its X and Y) and compared with its own (see Shaders\Occlusion.hlsl)
+    private static ICanvasImage Occlude(ICanvasImage image, ICanvasImage groundRows, PictureBox sprite, float groundRow, List<IDisposable> disposables)
+    {
+        if (_occlusionShader is null)
+        {
+            using var stream = typeof(GameCanvasView).Assembly.GetManifestResourceStream("MercuryLibrary.Shaders.Occlusion.bin")
+                               ?? throw new InvalidOperationException("The occlusion shader isn't in the library.");
+            using var memory = new MemoryStream();
+            stream.CopyTo(memory);
+            _occlusionShader = memory.ToArray();
+        }
+
+        var under = new Transform2DEffect
+        {
+            Source = groundRows,
+            TransformMatrix = Matrix3x2.CreateTranslation(-sprite.X, -sprite.Y),
+            InterpolationMode = CanvasImageInterpolation.NearestNeighbor,
+            BufferPrecision = CanvasBufferPrecision.Precision32Float
+        };
+        disposables.Add(under);
+        var effect = new PixelShaderEffect(_occlusionShader)
+        {
+            Source1 = image,
+            Source2 = under,
+            BufferPrecision = CanvasBufferPrecision.Precision32Float
+        };
+        disposables.Add(effect);
+        effect.Properties["GroundRow"] = groundRow;
+        return effect;
+    }
+
     // the held water's shader, read once from the library
     private static byte[]? _heldWaterShader;
 
@@ -907,7 +1027,8 @@ public sealed partial class GameCanvasView
     // opacity scales the sprite's own opacity (a light's glow is drawn at a share of it). heldWater is the sprite's held
     // water image, drawn at the clock's seconds
     private static void DrawSprite(CanvasDrawingSession session, ICanvasResourceCreator sender, CanvasBitmap bitmap,
-        PictureBox sprite, CanvasBitmap? mask, float opacity = 1.0f, CanvasBitmap? heldWater = null, double seconds = 0.0)
+        PictureBox sprite, CanvasBitmap? mask, float opacity = 1.0f, CanvasBitmap? heldWater = null, double seconds = 0.0,
+        ICanvasImage? groundRows = null)
     {
         var viewport = sprite.Viewport ?? new Rect(0, 0, bitmap.Size.Width, bitmap.Size.Height);
         var disposables = new List<IDisposable>();
@@ -1022,6 +1143,12 @@ public sealed partial class GameCanvasView
                 };
                 disposables.Add(fade);
                 image = fade;
+            }
+
+            // Ground row: hidden where the map art in front of it stands nearer the camera
+            if (groundRows is not null && sprite.GroundRow is { } groundRow)
+            {
+                image = Occlude(image, groundRows, sprite, groundRow, disposables);
             }
 
             session.DrawImage(image, new Vector2(sprite.X, sprite.Y));

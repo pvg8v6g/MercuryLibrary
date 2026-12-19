@@ -4,7 +4,9 @@
 // Input 0 is the scene drawn so far (the bed under the water, underwater props), sampled at an offset for the wobble.
 // Input 1 is the water's field laid over the scene: red and green are the flow (0.5 is still), blue is the height of
 // the bed. Input 2 is each pixel's water level (red) and wet line (green), from its body of water. Where the water level
-// is above the bed there's water, as deep as the difference.
+// is above the bed there's water, as deep as the difference. Input 4 is the ground's own heights (optional), pixel for
+// pixel: red the height, blue 1 where there is one. Where there is one it's the bed, so the water fills the real terrain
+// with a sharp shore; elsewhere the field's bed is used.
 //
 // Besides the water itself it draws optional shoreline ripples: a web of light on the floor of the shallows along the
 // shore, fading out into the water. They stay on the water.
@@ -12,11 +14,12 @@
 // Splashes are rings spreading out from where something stepped or fell in: up to 8 at once, each (x, y) in map pixels,
 // its age in seconds (below 0 or past its life it's off) and its size (0.3 a footstep, 1 something dropped in).
 
-#define D2D_INPUT_COUNT 4
+#define D2D_INPUT_COUNT 5
 #define D2D_INPUT0_COMPLEX
 #define D2D_INPUT1_COMPLEX
 #define D2D_INPUT2_COMPLEX
 #define D2D_INPUT3_COMPLEX
+#define D2D_INPUT4_COMPLEX
 #define D2D_REQUIRES_SCENE_POSITION
 #include "d2d1effecthelpers.hlsli"
 
@@ -30,6 +33,11 @@ float LevelRange;
 float BedMin;
 float BedRange;
 float MaxFlow;
+
+// whether there are ground heights (input 4), and how its red turns back into heights
+float HasHeights;
+float HeightMin;
+float HeightRange;
 
 // where the field's top left corner is on the scene and how many scene pixels one map pixel is
 float2 Origin;
@@ -294,6 +302,13 @@ D2D_PS_ENTRY(main)
     float4 field = D2DSampleInputAtOffset(1, float2(0, 0));
     float4 levels = D2DSampleInputAtOffset(2, float2(0, 0));
     float bed = BedMin + field.b * BedRange;
+    // the ground's own height, where there's one all round (blue is softened at the edge of what has heights)
+    float4 ground = D2DSampleInputAtOffset(4, float2(0, 0));
+    bool real = HasHeights > 0.0 && ground.b > 0.99;
+    if (real)
+    {
+        bed = HeightMin + ground.r * HeightRange;
+    }
     float depth = LevelMin + levels.r * LevelRange - bed;
 
     // map pixels, so the pattern stays put in the world and scales with the map
@@ -380,6 +395,12 @@ D2D_PS_ENTRY(main)
     float rx = D2DSampleInputAtOffset(1, float2(reach, 0)).b - D2DSampleInputAtOffset(1, float2(-reach, 0)).b;
     float ry = D2DSampleInputAtOffset(1, float2(0, reach)).b - D2DSampleInputAtOffset(1, float2(0, -reach)).b;
     float rise = length(float2(rx, ry)) * BedRange / 16.0;
+    if (real)
+    {
+        rx = D2DSampleInputAtOffset(4, float2(reach, 0)).r - D2DSampleInputAtOffset(4, float2(-reach, 0)).r;
+        ry = D2DSampleInputAtOffset(4, float2(0, reach)).r - D2DSampleInputAtOffset(4, float2(0, -reach)).r;
+        rise = length(float2(rx, ry)) * HeightRange / 16.0;
+    }
     float fromShore = depth / max(rise, 0.0001);
 
     // the shoreline ripples hug the shore: about ShallowWidth map pixels out from the waterline, wandering wider and

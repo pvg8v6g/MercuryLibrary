@@ -37,6 +37,9 @@
                 <Slider Minimum="40" Maximum="300" StepFrequency="10"
                         Value="{x:Bind ViewModel.Speed, Mode=TwoWay}" />
 
+                <CheckBox Content="Shaped (clipped by a slanted cut)"
+                          IsChecked="{x:Bind ViewModel.Shaped, Mode=TwoWay}" />
+
                 <TextBlock Text="Mist"
                            Style="{ThemeResource SubtitleTextBlockStyle}" />
                 <CheckBox Content="Show the mist"

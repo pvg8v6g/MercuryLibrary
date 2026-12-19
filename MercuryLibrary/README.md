@@ -9,7 +9,7 @@ update loops within a modern Windows application using MVVM patterns.
 
 ### Version
 
-Current version: `1.0.36`
+Current version: `1.0.38`
 
 ### Features
 
@@ -51,10 +51,27 @@ Current version: `1.0.36`
  - **Bodies of water (v1.0.34)**: water regions can belong to a named body of water, each with its own level (`Water.SetLevel(body, level)`). Regions in the same body fill and drain together, so a canal and its lake drawn as several rectangles move as one, while two canals that don't touch can drain separately.
  - **Water splashes (v1.0.33)**: `Water.Splash(x, y, size)` sends rings out across the water from a point, for a footstep or something dropped in. The rings bend and shade the floor under them rather than drawing lines, break up along their length and drift with the current; bigger splashes churn the water where they go in and throw up drops (`Water.Spray`). `Water.DepthAt(x, y)` says how deep the water is at a point, so a game can tell who is standing in it.
  - **Water (v1.0.32)**: `Water` draws water from code with a pixel shader, so there are no animation frames or masks to make. Give it stretches of water (`WaterRegion`: a floor, the height of its banks, a flow and a shore width) and a `Level`: wherever the level is above the floor there's water, as deep as the difference. The floor shows through, tinted by depth, bright and clear along the shore and falling away into the dark, and bent by the swell. Rivers carry their glints downstream. Changing `Level` over time fills or drains it while you watch, and the ground it leaves stays wet for a while. Optional shoreline ripples light the floor along the shore. `WaterStyle` has presets for the sea, a clear river, a cave pool, a swamp and the cold grey of a dam.
+ - **Shaped areas (v1.0.38)**: a water region can have an `Outline`, its corners in order round its edge, so a lake, a bend or a slanted bank isn't stuck to a rectangle: the water is only inside the shape and its shore slopes in from the shape's edge. A `Waterfall` or a `Distortion` such as `HeatHaze` can be given a `Clip` shape and only shows inside it.
+ - **Walking behind map art (v1.0.37)**: pre-rendered map art with heights (`SceneHeights`) decides who is in front pixel by pixel, with no hand-cut layer over the player. Put a `SceneDepth` after the art and give pictures a `GroundRow` (where they stand on the ground); each is hidden wherever the art stands nearer the camera. A character walks behind a cliff, under an arch or behind a wall, and in front of it when they're in front.
+ - **Terrain heights for water (v1.0.37)**: give a `Water` the height of the ground under every pixel (`Water.Heights`, a `SceneHeights` read from a file made with the map art) and it fills the real terrain: wherever a region's level is above the ground there's water, with a sharp shore wherever the level meets it. Raising the level climbs the real banks, lowering it pulls back down the real slopes and leaves a wet band that dries. Optional: without heights water works as before.
  - **Held water (v1.0.36)**: a `PictureBox` can hold water inside it, such as a trough, a barrel or a fountain's basin. Give it a water image made with the picture (`HeldWaterPath`) and a `HeldWaterLevel`, and the water is drawn inside the picture in a `WaterStyle`, under its front rim and over its floor at every level, so raising the level fills it while you watch.
  - **Masks (v1.0.31)**: a `PictureBox` can be cut by a greyscale mask image (`MaskPath`): white shows the picture, black or transparent hides it and grey shows it partly. `MaskViewport` picks the part of the mask laid over the picture, so one big mask can cut many tiles. It lets a repeating animated picture show only where it belongs, such as foam along one shore or light ripples in the shallows.
 
 ### Changes
+
+- 1.0.38
+  - Added `WaterRegion.Outline` (optional, the last parameter): the region's corners in order round its edge, in map pixels from the water's top left like `Bounds`, which should be the box round them. Only field texels whose middle is inside the shape are water, so the sloping shore, the flow and everything else follow its edge. None, or fewer than three corners, is the whole of `Bounds` as before.
+  - Added `PictureBox.Clip` (optional): a shape the picture only shows inside, its corners in the picture's own pixels from its top left, scaled and placed with it. A `Waterfall` and any `Distortion` (`HeatHaze`, `Shockwave`) honour it: the canvas keeps the scene from before, lets the sprite draw, and puts the scene from before back outside the shape. A waterfall still falls from the top of its box; the shape cuts where it shows. None draws as before.
+  - The demo app has tick boxes for shapes: Terrain Water (the river cut off on a slant, with or without heights), Waterfall (the sheet clipped by a slanted cut) and Distortions (the heat haze as a diamond).
+
+- 1.0.37
+  - Added `SceneHeights`: the ground's height under every pixel of a picture, in the regions' units. `SceneHeights.LoadAsync(path)` reads a heights file: a PNG the same size as the picture and lined up with it, holding a 16-bit height for every pixel. The 16 bits are split across two channels, the high byte in red and the low byte in green (height value = R * 256 + G, the same encoding as the prop data), because some image loaders quietly cut a 16-bit grey PNG down to 8 bits while red and green always come through exactly. `Zero` (32768) is height 0 and `StepsPerUnit` (2048) steps make one unit, so heights run from about -16 to 16 units in steps of 1/2048. Blue is 255 where there is a height and 0 where there isn't. It reads the numbers as they are (no colour management). `new SceneHeights(width, height, values)` makes one from numbers (NaN for none).
+  - Added `Water.Heights` (optional). Inside a region, every pixel with a height is the floor there in place of the region's `Floor`, `Bank` and `Shore`, so the water fills the real terrain. The regions still say where water can be: a pixel outside every region is never water, however low, so draw regions around a basin with care (a rectangle that also covers lower ground next to it floods that too). Pixels without a height, and water without heights, use the regions' floors as before. `DepthAt` and `FlowAt` read the heights pixel for pixel, the shader reads them at full resolution for a sharp shore, the wet band and shoreline ripples follow the real slopes, and the real waves and ripples use them per field texel.
+  - `Shaders\Water.hlsl` takes a fifth input, the heights laid over the scene.
+  - Added `SceneDepth`, a sprite that says who is in front for pre-rendered map art. Give it the art's `Heights` (a `SceneHeights`), `RowsPerUnit` (how many map rows one unit of height lifts a surface up the screen; exact for art rendered with an orthographic camera) and the art's `X`, `Y`, `ScaleX` and `ScaleY`. Each pixel of the art stands on the ground at its row plus its height times `RowsPerUnit`. `GroundRowAt(x, y)` gives that for a point of the art. Pixels with no height never hide anything.
+  - Added `PictureBox.GroundRow`: where a picture stands on the ground, a map row from the top of the art (for a character, their feet's row plus the height of the surface they stand on times `RowsPerUnit`). After a `SceneDepth` in the `Sprites`, a picture with a ground row is hidden wherever the art over it stands nearer the camera (a bigger row); ties go to the picture, softened across one row. Null (the default) draws as before. Sort pictures among themselves by their ground rows, so someone on a bridge deck is drawn after the bridge and someone under it before.
+  - New shader `Shaders\Occlusion.hlsl` (built by `build_shaders.bat` into `Occlusion.bin`).
+  - The demo app has a Walk Behind tab (someone walking round a rendered rock with no hand-cut layer, a tick box to compare with the old Parallax layer, and a level slider) and a Terrain Water tab: a gorge from a pre-rendered island with its heights, a level slider, Drain and Fill, and a tick box to turn the heights off.
 
 - 1.0.36
   - Added held water: `PictureBox.HeldWaterPath`, `HeldWaterLevel`, `HeldWaterStyle` and `HeldWaterDeep`. The water image is the same size as the picture and lined up with it: water shows at a pixel when the water's height is above its red and no higher than its green (in the picture's pixels, 0 to 255), with blue set where water can show at all. An art pipeline can make it from a 3D model by following each pixel's view ray, so the rim covers the water and the floor and back wall sit under it at every level. A level at or below 0 holds none.
@@ -432,6 +449,44 @@ if (water.DepthAt(feetX, feetY) > 0.02f) water.Splash(feetX, feetY, 0.3f);
 
 // something dropped in: rings, a churn where it went in and drops flying out
 water.Splash(x, y, 1.0f);
+```
+
+Terrain heights: the water fills the real ground under the picture instead of the regions' sloping floors.
+
+```csharp
+// the heights file comes from the art pipeline with the map picture, the same size and lined up with it
+water.Heights = await SceneHeights.LoadAsync("Maps/Height/map46.png");
+
+// the region only says where the water can be; the level fills the ground under it
+water.Regions = [new WaterRegion(new Rect(280, 0, 470, 1008), Floor: 0.125f, Bank: 1.0f, Flow: new Vector2(0, 30), Body: "River")];
+water.SetLevel("River", 0.624f);
+water.DryOut();
+```
+
+Shapes: a water region, a waterfall or a heat haze that isn't a rectangle.
+
+```csharp
+// the region's corners round its edge, map pixels from the water's top left; Bounds is the box round them
+var bounds = new Rect(280, 0, 470, 700);
+Vector2[] outline = [new(280, 0), new(750, 0), new(750, 420), new(280, 700)];
+water.Regions = [new WaterRegion(bounds, 0.125f, 1.0f, new Vector2(0, 30), Body: "River", Outline: outline)];
+
+// a waterfall or a heat haze only shows inside its clip, corners in its own pixels from its top left
+falls.Clip = [new(0, 0), new(202, 0), new(120, 196), new(0, 196)];
+haze.Clip = [new(320, 0), new(640, 120), new(320, 240), new(0, 120)];
+```
+
+Walking behind map art: the heights also say who is in front, pixel by pixel.
+
+```csharp
+// after the map art, before the characters; 185 map rows a level for art rendered at 40 degrees, 37 rows a metre
+var depth = new SceneDepth { Heights = heights, RowsPerUnit = 185 };
+Sprites.Add(ground);
+Sprites.Add(depth);
+Sprites.Add(hero);
+
+// each update: where the hero stands on the ground (their feet's row lifted by their level)
+hero.GroundRow = feetY + (level * depth.RowsPerUnit);
 ```
 
 Held water, for a prop that holds water (a trough, a barrel, a fountain's basin):

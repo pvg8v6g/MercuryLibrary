@@ -169,6 +169,16 @@ public class FallsViewModel : PropertyChangedUpdater
         }
     } = 1.1;
 
+    // the falls kept inside a shape: a slanted cut down its right side, so the sheet only shows left of it
+    public bool Shaped
+    {
+        get;
+        set
+        {
+            if (SetField(ref field, value)) _falls.Clip = value ? [new(0, 0), new(202, 0), new(120, 196), new(0, 196)] : null;
+        }
+    }
+
     public bool ShowMist
     {
         get;

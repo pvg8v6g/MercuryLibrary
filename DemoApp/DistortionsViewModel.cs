@@ -105,6 +105,16 @@ public class DistortionsViewModel : PropertyChangedUpdater
 
     #region Heat Haze
 
+    // the haze kept inside a shape: a diamond across its strip
+    public bool HazeShaped
+    {
+        get;
+        set
+        {
+            if (SetField(ref field, value)) _heatHaze.Clip = value ? [new(320, 0), new(640, 120), new(320, 240), new(0, 120)] : null;
+        }
+    }
+
     public bool ShowHeatHaze
     {
         get;
