@@ -88,6 +88,17 @@ public class TorchRoomViewModel : PropertyChangedUpdater
         set => SetField(ref field, value);
     } = 0.9;
 
+    // how much the way each surface faces the torch matters (the back wall, the wall tops)
+    public double Facing
+    {
+        get => _light.Facing;
+        set
+        {
+            _light.Facing = (float) value;
+            OnPropertyChanged();
+        }
+    }
+
     public bool TorchLit
     {
         get;

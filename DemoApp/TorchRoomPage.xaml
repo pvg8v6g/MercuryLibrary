@@ -27,6 +27,9 @@
                         Value="{x:Bind ViewModel.Darkness, Mode=TwoWay}" />
                 <CheckBox Content="Torch lit"
                           IsChecked="{x:Bind ViewModel.TorchLit, Mode=TwoWay}" />
+                <TextBlock Text="Light by the way surfaces face" />
+                <Slider Minimum="0" Maximum="1" StepFrequency="0.05"
+                        Value="{x:Bind ViewModel.Facing, Mode=TwoWay}" />
 
                 <TextBlock Text="Walker"
                            Style="{ThemeResource SubtitleTextBlockStyle}" />

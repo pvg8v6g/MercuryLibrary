@@ -62,6 +62,9 @@ public class ShadowsViewModel : PropertyChangedUpdater
         RowsPerUnit = RowsPerLevel
     };
 
+    // the rock's own shadows from the sun and moon, worked out from its heights
+    private readonly SunShadow _rockShadow = new() { RowsPerUnit = RowsPerLevel, Y = Top };
+
     private SceneHeights? _heights;
     private DispatcherTimer? _timer;
 
@@ -92,6 +95,13 @@ public class ShadowsViewModel : PropertyChangedUpdater
     } = 0.35;
 
     public bool Sun
+    {
+        get;
+        set => SetField(ref field, value);
+    } = true;
+
+    // the rock throws its own shadows from the sun, from its heights
+    public bool RockShadows
     {
         get;
         set => SetField(ref field, value);
@@ -182,6 +192,7 @@ public class ShadowsViewModel : PropertyChangedUpdater
         _heights = await SceneHeights.LoadAsync("Graphics/behind_height.png");
         _depth.Heights = _heights;
         _torch.Heights = _heights;
+        _rockShadow.Heights = _heights;
 
         // the walker first, then the two who stand
         for (var i = 0; i <= Standing.Length; i++)
@@ -194,6 +205,7 @@ public class ShadowsViewModel : PropertyChangedUpdater
         for (var i = 0; i < Standing.Length; i++) Place(_characters[i + 1].Picture, Standing[i].Feet.X, Standing[i].Feet.Y, 1, Standing[i].Row);
 
         Sprites.Add(new PictureBox { ImagePath = "Graphics/behind_ground.png", Y = Top });
+        Sprites.Add(_rockShadow);
         Sprites.Add(_depth);
         foreach (var (_, shadow) in _characters) Sprites.Add(shadow);
         foreach (var (picture, _) in _characters) Sprites.Add(picture);
@@ -229,6 +241,16 @@ public class ShadowsViewModel : PropertyChangedUpdater
 
             var night = Nightfall();
             ApplyNight(night);
+
+            // the rock's shadows follow the same sun as the characters'
+            var sky = Sun && RockShadows ? Sky() : null;
+            _rockShadow.Opacity = sky?.Opacity ?? 0.0f;
+            if (sky is { } cast)
+            {
+                _rockShadow.Direction = cast.Direction;
+                _rockShadow.Length = cast.Length;
+            }
+
             foreach (var (picture, shadow) in _characters) Shade(picture, shadow, night);
         };
         _timer.Start();
@@ -255,7 +277,13 @@ public class ShadowsViewModel : PropertyChangedUpdater
         shadow.TipFade = (float) TipFade;
 
         var casts = new List<ShadowCast>();
-        if (Sun && Sky() is { } sky) casts.Add(sky);
+        if (Sun && Sky() is { } sky)
+        {
+            // standing in the rock's shadow, the sun doesn't reach them to throw one of their own
+            var feet = new Vector2(picture.X + (FrameWidth / 2.0f), picture.Y - Top + FeetRow + (GroundHeight * RowsPerLevel));
+            var shaded = RockShadows ? _rockShadow.ShadeAt(feet, GroundHeight + (Chest / RowsPerLevel)) : 0.0f;
+            if (shaded < 0.99f) casts.Add(sky with { Opacity = sky.Opacity * (1.0f - shaded) });
+        }
         if (TorchShadows && Torch(picture, night) is { } torch) casts.Add(torch);
         shadow.Casts = casts;
     }

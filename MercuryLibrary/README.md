@@ -9,9 +9,11 @@ update loops within a modern Windows application using MVVM patterns.
 
 ### Version
 
-Current version: `1.0.41`
+Current version: `1.0.42`
 
 ### Features
+ - **Sun shadows from the heights (v1.0.42)**: `SunShadow` lays the shadows map art throws from the sun or moon over the art, worked out from its `SceneHeights`: cliffs, walls, buildings, rocks and pillars shade the ground and anything lower behind them, with soft edges. Turn `Direction` and `Length` with the clock and they swing round and lengthen toward dusk; they use the same meaning as a `ShadowCast`, so the art's shadows and the characters' agree. It is worked out again only when the sun has moved enough (`Redraw`). `ShadeAt` tells you on the CPU how much of the sun a spot gets, to dim a character in a cliff's shadow or take away their own sun shadow there. Replaces a painted shadow layer.
+ - **Lights shade by the way surfaces face (v1.0.42)**: with heights, a `PointLight` works out which way every pixel's surface faces from the heights round it and darkens surfaces turned away from the light (the far side of a pillar or rock, a wall facing away). Facing never adds light: everything that faces the light keeps what its distance gives it, floors included. Nothing new to make: it comes from the same heights file. `Facing` (0 to 1) sets how much it matters and `FacingWrap` how soft the turn is.
  - **Character shadows (v1.0.41)**: `CharacterShadow` draws the shadows a character throws, from the character's own picture with nothing to paint: a soft oval under the feet (`Contact`) and any number of silhouettes laid on the ground away from a light, the sun or the moon (`Casts`, each a `ShadowCast` with a direction, a length and a darkness). The silhouettes fade toward their tips and are softened a little, and with a `GroundRow` they hide behind map art like the character does. `PointLight.ReachAt` says how much of a light reaches a point (its falloff, cone and walls), so a game can tell which lights should throw a shadow.
 
 - **GameCanvasView**: A high-performance canvas control for WinUI 3 powered by Win2D, designed for real-time rendering and game-like applications.
@@ -62,6 +64,11 @@ Current version: `1.0.41`
 
 ### Changes
 
+- 1.0.42
+  - New `SunShadow` (with `Shaders\SunShadow.hlsl`): the art's own shadows from the sun or moon, from its heights: `Heights`, `RowsPerUnit`, `Direction` (degrees, 0 east, 90 south), `Length` (shadow length per height of what throws it), `Color`, `Opacity`, `Redraw` (degrees the sun must turn before it is worked out again), and `ShadeAt(ground, height)` on the CPU. Put it in the Sprites just after the map art.
+  - `PointLight.Facing` (default 1) and `PointLight.FacingWrap` (default 0.35): with heights, each pixel's surface direction is worked out from its neighbours' heights, placed in the world the same way the pixel is, and a surface turned away from the light gets less of it (none when it faces fully away). Facing never brightens anything. 0 turns it off. Without heights it does nothing.
+
+  - Fix: a `PointLight`'s wall test now walks the line to the light across a floor plan made from the heights (for every spot on the ground, the tallest art standing on it) instead of across the picture. Something tall drawn up the picture no longer shadows the floor it is merely drawn over (a pillar threw its shadow toward the light), and a wall no longer shadows its own face. Wall shadows are tested a little either side of the line, wider further from the wall, so their edges are soft and they spread slightly as a flame's do. Facing is worked out from the exact heights, so only the turned-away surface itself darkens. `ReachAt` does the same.
 - 1.0.41
   - Added `CharacterShadow`: put it just before a character in the sprites with the character's `ImagePath`, `Viewport`, X, Y, ScaleX and ScaleY. `Contact` (0 to 1) with `ContactWidth`/`ContactHeight` (picture pixels) is the oval under the feet; `Casts` is a list of `ShadowCast(Direction, Length, Opacity)`: direction in degrees on screen (0 east, 90 south) away from what lights them, length as a share of the character's height, darkness at the feet. `FeetRow` (null is the bottom row), `Color`, `Softness` (blur in screen pixels) and `TipFade` (how dark the tip is next to the feet). `GroundRow` hides it behind map art after a `SceneDepth`: a shadow lies flat, so each pixel is judged by the ground it lies on at the character's height (Shaders\ShadowOcclusion.hlsl), and it still shows on the ground in front of them. `Opacity` fades all of it. Only `GameCanvasView` draws it (it needs the character's bitmap); `SceneDrawing.Draw` skips it.
   - Added `PointLight.ReachAt(shownAt, height)`: how much of the light reaches a point of the art, 0 to 1, worked out on the CPU as the shader does (falloff, cone and, with heights, whatever stands in the way). No brightness, flicker or colour.
@@ -621,6 +628,22 @@ sprites.Add(new CharacterShadow
     Casts = [new ShadowCast(Direction: 340, Length: 1.3f, Opacity: 0.3f)]
 });
 sprites.Add(hero);
+```
+
+#### Sun Shadows from the Heights
+
+```csharp
+var heights = await SceneHeights.LoadAsync("Graphics/map_height.png");
+var sunShadow = new SunShadow { Heights = heights, RowsPerUnit = 185, Opacity = 0.35f };
+Sprites.Add(new PictureBox { ImagePath = "Graphics/map.png" });
+Sprites.Add(sunShadow);          // just after the map art, before the characters
+
+// each frame, from the clock: the same direction and length as the characters' sun ShadowCast
+sunShadow.Direction = 200;       // falling west-north-west in the morning
+sunShadow.Length = 1.2f;         // long, the sun low
+
+// is a character standing in a cliff's shadow? (their feet's ground spot, their chest's height)
+var shade = sunShadow.ShadeAt(new Vector2(feetX, feetRow), groundHeight + 0.2f);
 ```
 
 #### Drawing a Scene Off Screen

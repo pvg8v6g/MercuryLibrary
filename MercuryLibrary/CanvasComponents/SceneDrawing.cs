@@ -57,6 +57,11 @@ public static class SceneDrawing
             case CharacterShadow:
                 return true;
 
+            // the shadows the art throws from the sun, laid over the art
+            case SunShadow sunShadow:
+                sunShadow.Draw(sender, scene);
+                return true;
+
             // a light made from code, added onto the scene (with no light map to push back)
             case PointLight light:
                 light.Draw(sender, scene, seconds);

@@ -27,6 +27,10 @@
                 <CheckBox Content="Light in 3D from the heights"
                           IsChecked="{x:Bind ViewModel.UseHeights, Mode=TwoWay}" />
 
+                <TextBlock Text="Light by the way surfaces face" />
+                <Slider Minimum="0" Maximum="1" StepFrequency="0.05"
+                        Value="{x:Bind ViewModel.Facing, Mode=TwoWay}" />
+
                 <TextBlock Text="Light"
                            Style="{ThemeResource SubtitleTextBlockStyle}" />
                 <ComboBox HorizontalAlignment="Stretch"

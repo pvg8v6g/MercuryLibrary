@@ -105,6 +105,17 @@ public class LightsViewModel : PropertyChangedUpdater
         }
     } = true;
 
+    // how much the way each surface faces a light matters, for every light (0 lights every surface the same)
+    public double Facing
+    {
+        get;
+        set
+        {
+            if (!SetField(ref field, value)) return;
+            foreach (var light in Lights.Values) light.Facing = (float) value;
+        }
+    } = 1.0;
+
     // the selected light goes round in a circle
     public bool Circle
     {

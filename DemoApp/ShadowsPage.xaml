@@ -38,6 +38,8 @@
                            Style="{ThemeResource SubtitleTextBlockStyle}" />
                 <CheckBox Content="Sun and moon shadows"
                           IsChecked="{x:Bind ViewModel.Sun, Mode=TwoWay}" />
+                <CheckBox Content="The rock casts shadows (from its heights)"
+                          IsChecked="{x:Bind ViewModel.RockShadows, Mode=TwoWay}" />
                 <TextBlock Text="Sun darkness" />
                 <Slider Minimum="0" Maximum="1" StepFrequency="0.05"
                         Value="{x:Bind ViewModel.SunStrength, Mode=TwoWay}" />

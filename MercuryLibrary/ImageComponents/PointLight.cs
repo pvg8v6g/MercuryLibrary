@@ -39,6 +39,12 @@ public class PointLight : PictureBox
     // and softer by this much for every map pixel between what casts a shadow and where it falls
     private const float ShadowSpread = 0.006f;
 
+    // a wall's shadow edge is tested this far either side of the line (map pixels), wider by this much per pixel from the
+    // wall, and the dark part pushed out a little past the hard edge (the shader has the same)
+    private const float ShadowEdge = 1.5f;
+    private const float ShadowEdgeSpread = 0.06f;
+    private const float ShadowWiden = 1.35f;
+
     // the soft edge of a cone, in cosine
     private const float ConeSoftness = 0.08f;
 
@@ -123,6 +129,21 @@ public class PointLight : PictureBox
         get;
         set => SetField(ref field, value);
     }
+
+    // with heights, how much the way each surface faces matters: 1 lights a wall facing the light fully and one turned
+    // away dimly, 0 lights every surface the same (worked out from the heights, nothing more to make)
+    public float Facing
+    {
+        get;
+        set => SetField(ref field, value);
+    } = 1.0f;
+
+    // softens the turn from lit to unlit, so a surface side-on to the light still gets some (0 hard, 1 very soft)
+    public float FacingWrap
+    {
+        get;
+        set => SetField(ref field, value);
+    } = 0.35f;
 
     // with heights, anything standing in the way throws a shadow
     public bool CastsShadows
@@ -212,23 +233,37 @@ public class PointLight : PictureBox
 
         if (heights is null || !CastsShadows || amount <= 0.0f) return amount;
 
-        // walk the line to the light on screen, as the shader does
-        var toLight = center - shownAt;
+        // walk the line to the light across the floor plan, as the shader does
+        var plan = Textures.GetValue(heights, x => new HeightTexture(x)).Plan(rows);
+        var from = new Vector2(pixel.X, pixel.Y);
+        var toLight = new Vector2(light.X, light.Y) - from;
         var span = toLight.Length();
-        var steps = (int) Math.Clamp(span / 2.0f, 1.0f, 96.0f);
+        var steps = (int) Math.Clamp(span / 1.5f, 1.0f, 128.0f);
+        var side = span > 0.001f ? new Vector2(-toLight.Y, toLight.X) / span : Vector2.Zero;
         var lit = 1.0f;
         for (var i = 1; i < steps; i++)
         {
             var s = (float) i / steps;
+            if (span * s < 3.0f) continue;
             if (span * (1.0f - s) < 3.0f) break;
 
-            var at = shownAt + (toLight * s);
-            var there = heights.At(at.X, at.Y);
-            if (float.IsNaN(there)) continue;
-
+            // tested a little either side of the line, wider further from what casts it, as the shader does
             var onLine = height + ((lightHeight - height) * s);
             var softness = ShadowSoftness + (ShadowSpread * span * s);
-            lit = Math.Min(lit, 1.0f - Math.Clamp((there - onLine - ShadowBias) / Math.Max(softness, 0.0001f), 0.0f, 1.0f));
+            var spread = ShadowEdge + (ShadowEdgeSpread * span * s);
+            var blocked = 0.0f;
+            for (var k = -2; k <= 2; k++)
+            {
+                var at = from + (toLight * s) + (side * (spread * k * 0.5f));
+                var px = (int) MathF.Floor(at.X);
+                var py = (int) MathF.Floor(at.Y);
+                if (px < 0 || py < 0 || px >= heights.Width || py >= heights.Height) continue;
+                var there = plan[(py * heights.Width) + px];
+                if (float.IsNaN(there)) continue;
+                blocked += Math.Clamp((there - onLine - ShadowBias) / Math.Max(softness, 0.0001f), 0.0f, 1.0f);
+            }
+
+            lit = Math.Min(lit, 1.0f - Math.Clamp(blocked / 5.0f * ShadowWiden, 0.0f, 1.0f));
             if (lit <= 0.0f) break;
         }
 
@@ -287,24 +322,27 @@ public class PointLight : PictureBox
             if (width <= 0 || height <= 0) return;
         }
 
-        var size = Math.Max(width, height);
+        var size = Math.Max(width, height) + (int) MathF.Ceiling(heights is null ? 0.0f : (heights.Max - heights.Min) * RowsPerUnit);
         using var field = new CanvasRenderTarget(sender, width, height, 96, DirectXPixelFormat.R32G32B32A32Float, CanvasAlphaMode.Premultiplied);
-        using (var ds = field.CreateDrawingSession())
+        using var planField = new CanvasRenderTarget(sender, width, height, 96, DirectXPixelFormat.R32G32B32A32Float, CanvasAlphaMode.Premultiplied);
+        var textures = heights is null ? null : Textures.GetValue(heights, x => new HeightTexture(x));
+        foreach (var (onto, picture) in new[] { (field, textures?.Bitmap(target.Device)), (planField, textures?.PlanBitmap(target.Device, RowsPerUnit)) })
         {
+            using var ds = onto.CreateDrawingSession();
             ds.Clear(new Vector4(0, 0, 0, 0));
-            if (heights is not null)
-            {
-                ds.Blend = CanvasBlend.Copy;
-                var texture = Textures.GetValue(heights, x => new HeightTexture(x)).Bitmap(target.Device);
-                ds.DrawImage(texture, new Rect(-left, -top, heights.Width, heights.Height), new Rect(0, 0, heights.Width, heights.Height), 1.0f,
-                    CanvasImageInterpolation.NearestNeighbor);
-            }
+            if (picture is null || heights is null) continue;
+            ds.Blend = CanvasBlend.Copy;
+            ds.DrawImage(picture, new Rect(-left, -top, heights.Width, heights.Height), new Rect(0, 0, heights.Width, heights.Height), 1.0f,
+                CanvasImageInterpolation.NearestNeighbor);
         }
 
         var effect = _effect ??= new PixelShaderEffect(ShaderCode());
         effect.Source1 = field;
         effect.Source1Mapping = SamplerCoordinateMapping.Offset;
         effect.Source1Interpolation = CanvasImageInterpolation.NearestNeighbor;
+        effect.Source2 = planField;
+        effect.Source2Mapping = SamplerCoordinateMapping.Offset;
+        effect.Source2Interpolation = CanvasImageInterpolation.NearestNeighbor;
         effect.MaxSamplerOffset = size;
 
         var p = effect.Properties;
@@ -322,6 +360,8 @@ public class PointLight : PictureBox
         p["ShadowBias"] = ShadowBias;
         p["ShadowSoftness"] = ShadowSoftness;
         p["ShadowSpread"] = ShadowSpread;
+        p["Facing"] = heights is null ? 0.0f : Math.Clamp(Facing, 0.0f, 1.0f);
+        p["FacingWrap"] = Math.Max(FacingWrap, 0.0f);
 
         try
         {
@@ -342,6 +382,7 @@ public class PointLight : PictureBox
         finally
         {
             effect.Source1 = null;
+            effect.Source2 = null;
         }
     }
 
@@ -350,6 +391,9 @@ public class PointLight : PictureBox
         var t = Math.Clamp((x - from) / Math.Max(to - from, 0.0001f), 0.0f, 1.0f);
         return t * t * (3.0f - (2.0f * t));
     }
+
+    // the heights' pictures for the shaders (blurred heights, floor plan), shared with SunShadow
+    internal static HeightTexture TextureOf(SceneHeights heights) => Textures.GetValue(heights, x => new HeightTexture(x));
 
     private static byte[] ShaderCode()
     {
@@ -371,11 +415,86 @@ public class PointLight : PictureBox
     // behind it, and lighting those jumps as they are draws a hard line across the light. So the heights are blurred
     // first: red is the height times how much of the neighbourhood has one, green is how much has one, and the shader
     // divides the two back out
-    private sealed class HeightTexture(SceneHeights heights)
+    internal sealed class HeightTexture(SceneHeights heights)
     {
         private readonly Lock _lock = new();
+        private readonly Dictionary<float, float[]> _plans = [];
+        private readonly Dictionary<float, CanvasRenderTarget> _planBitmaps = [];
         private CanvasRenderTarget? _bitmap;
         private CanvasDevice? _device;
+        private CanvasDevice? _planDevice;
+
+        // the floor plan for an art scale: for every spot on the ground, the tallest art standing on it (NaN for none).
+        // A pixel showing height h at row y stands on the ground at row y + h * rows
+        public float[] Plan(float rows)
+        {
+            lock (_lock)
+            {
+                if (_plans.TryGetValue(rows, out var made)) return made;
+
+                var plan = new float[heights.Width * heights.Height];
+                Array.Fill(plan, float.NaN);
+                for (var y = 0; y < heights.Height; y++)
+                {
+                    for (var x = 0; x < heights.Width; x++)
+                    {
+                        var h = heights[x, y];
+                        if (float.IsNaN(h)) continue;
+                        var g = (int) MathF.Round(y + (h * rows));
+                        if (g < 0 || g >= heights.Height) continue;
+                        var i = (g * heights.Width) + x;
+                        if (float.IsNaN(plan[i]) || h > plan[i]) plan[i] = h;
+                    }
+                }
+
+                _plans[rows] = plan;
+                return plan;
+            }
+        }
+
+        // the floor plan as a picture the shader reads, not blurred: red the tallest art on each ground spot, green 1 where
+        // there is some, blue the art's own height at that pixel (-1000 for none), so the shader knows exactly where each
+        // pixel stands
+        public CanvasBitmap PlanBitmap(CanvasDevice device, float rows)
+        {
+            var plan = Plan(rows);
+            lock (_lock)
+            {
+                if (!ReferenceEquals(_planDevice, device))
+                {
+                    foreach (var old in _planBitmaps.Values) old.Dispose();
+                    _planBitmaps.Clear();
+                    _planDevice = device;
+                }
+
+                if (_planBitmaps.TryGetValue(rows, out var made)) return made;
+
+                var values = new float[heights.Width * heights.Height * 4];
+                for (var i = 0; i < plan.Length; i++)
+                {
+                    var none = float.IsNaN(plan[i]);
+                    values[(i * 4)] = none ? 0.0f : plan[i];
+                    values[(i * 4) + 1] = none ? 0.0f : 1.0f;
+                    var own = heights[i % heights.Width, i / heights.Width];
+                    values[(i * 4) + 2] = float.IsNaN(own) ? -1000.0f : own;
+                    values[(i * 4) + 3] = 1.0f;
+                }
+
+                var pixels = MemoryMarshal.AsBytes(values.AsSpan()).ToArray();
+                using var raw = CanvasBitmap.CreateFromBytes(device, pixels, heights.Width, heights.Height, DirectXPixelFormat.R32G32B32A32Float, 96,
+                    CanvasAlphaMode.Premultiplied);
+                var bitmap = new CanvasRenderTarget(device, heights.Width, heights.Height, 96, DirectXPixelFormat.R32G32B32A32Float, CanvasAlphaMode.Premultiplied);
+                using (var ds = bitmap.CreateDrawingSession())
+                {
+                    ds.Clear(new Vector4(0, 0, 0, 0));
+                    ds.Blend = CanvasBlend.Copy;
+                    ds.DrawImage(raw);
+                }
+
+                _planBitmaps[rows] = bitmap;
+                return bitmap;
+            }
+        }
 
         public CanvasBitmap Bitmap(CanvasDevice device)
         {
