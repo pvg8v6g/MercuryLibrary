@@ -1,0 +1,82 @@
+<Page x:Class="DemoApp.ShadowsPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:mercury="using:MercuryLibrary.CanvasComponents">
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="320" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <ScrollViewer Grid.Column="0"
+                      Padding="16"
+                      Background="{ThemeResource LayerFillColorDefaultBrush}">
+            <StackPanel Spacing="10">
+                <TextBlock Text="Shadows"
+                           Style="{ThemeResource TitleTextBlockStyle}" />
+
+                <TextBlock Text="Character shadows drawn from each character's own picture, with nothing painted. One walks round the rock and two stand by the torch. Each has a soft oval under the feet, a shadow from the sun by day or the moon by night (west in the morning, north at midday, east in the evening, long near the horizon), and at night a shadow thrown away from the torch. The torch's shadow goes when the rock stands between them and the light. Shadows hide behind the art nearer the camera, like the characters."
+                           TextWrapping="Wrap"
+                           Opacity="0.8" />
+
+                <TextBlock Text="Time of day"
+                           Style="{ThemeResource SubtitleTextBlockStyle}" />
+                <TextBlock Text="Hour (0 to 24)" />
+                <Slider Minimum="0" Maximum="23.9" StepFrequency="0.1"
+                        Value="{x:Bind ViewModel.Hour, Mode=TwoWay}" />
+                <CheckBox Content="Run the clock (an hour every two seconds)"
+                          IsChecked="{x:Bind ViewModel.ClockRuns, Mode=TwoWay}" />
+
+                <TextBlock Text="Under the feet"
+                           Style="{ThemeResource SubtitleTextBlockStyle}" />
+                <TextBlock Text="Darkness" />
+                <Slider Minimum="0" Maximum="1" StepFrequency="0.05"
+                        Value="{x:Bind ViewModel.Contact, Mode=TwoWay}" />
+
+                <TextBlock Text="Sun and moon"
+                           Style="{ThemeResource SubtitleTextBlockStyle}" />
+                <CheckBox Content="Sun and moon shadows"
+                          IsChecked="{x:Bind ViewModel.Sun, Mode=TwoWay}" />
+                <TextBlock Text="Sun darkness" />
+                <Slider Minimum="0" Maximum="1" StepFrequency="0.05"
+                        Value="{x:Bind ViewModel.SunStrength, Mode=TwoWay}" />
+                <CheckBox Content="Moon shadows at night"
+                          IsChecked="{x:Bind ViewModel.Moon, Mode=TwoWay}" />
+                <TextBlock Text="Moon darkness" />
+                <Slider Minimum="0" Maximum="1" StepFrequency="0.05"
+                        Value="{x:Bind ViewModel.MoonStrength, Mode=TwoWay}" />
+
+                <TextBlock Text="Torch"
+                           Style="{ThemeResource SubtitleTextBlockStyle}" />
+                <CheckBox Content="Torch shadows (at night)"
+                          IsChecked="{x:Bind ViewModel.TorchShadows, Mode=TwoWay}" />
+                <TextBlock Text="Torch shadow darkness" />
+                <Slider Minimum="0" Maximum="1" StepFrequency="0.05"
+                        Value="{x:Bind ViewModel.TorchStrength, Mode=TwoWay}" />
+                <TextBlock Text="Across (map pixels)" />
+                <Slider Minimum="0" Maximum="1008" StepFrequency="1"
+                        Value="{x:Bind ViewModel.TorchX, Mode=TwoWay}" />
+                <TextBlock Text="Down (map pixels)" />
+                <Slider Minimum="0" Maximum="1008" StepFrequency="1"
+                        Value="{x:Bind ViewModel.TorchY, Mode=TwoWay}" />
+                <TextBlock Text="Held up (levels): higher throws shorter shadows" />
+                <Slider Minimum="0" Maximum="2" StepFrequency="0.05"
+                        Value="{x:Bind ViewModel.TorchHeight, Mode=TwoWay}" />
+
+                <TextBlock Text="Look"
+                           Style="{ThemeResource SubtitleTextBlockStyle}" />
+                <TextBlock Text="Softness (blur, pixels)" />
+                <Slider Minimum="0" Maximum="6" StepFrequency="0.25"
+                        Value="{x:Bind ViewModel.Softness, Mode=TwoWay}" />
+                <TextBlock Text="Tip fade (how dark the tip stays)" />
+                <Slider Minimum="0" Maximum="1" StepFrequency="0.05"
+                        Value="{x:Bind ViewModel.TipFade, Mode=TwoWay}" />
+            </StackPanel>
+        </ScrollViewer>
+
+        <mercury:GameCanvasView Grid.Column="1"
+                                UpdateRate="16.66666667"
+                                Sprites="{x:Bind ViewModel.Sprites, Mode=OneWay}" />
+    </Grid>
+</Page>

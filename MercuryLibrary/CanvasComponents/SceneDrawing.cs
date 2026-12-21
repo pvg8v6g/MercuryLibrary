@@ -9,7 +9,7 @@ using Windows.Foundation;
 namespace MercuryLibrary.CanvasComponents;
 
 /// <summary>
-/// Draws the pictures that draw themselves from code (Water, Waterfall, WaterSpray, Fog, Smoke and Lightning) onto any
+/// Draws the pictures that draw themselves from code (Water, Waterfall, WaterSpray, Fog, Smoke, Lightning and PointLight) onto any
 /// render target, exactly as GameCanvasView draws them. Use it to draw a scene off screen, such as saving a map as an
 /// image: draw the images yourself, and hand every other picture to Draw in the same order.
 /// </summary>
@@ -51,6 +51,15 @@ public static class SceneDrawing
             // smoke draws its puffs over the scene
             case Smoke smoke:
                 smoke.Draw(sender, scene);
+                return true;
+
+            // a character's shadows need the character's picture: only the canvas draws them
+            case CharacterShadow:
+                return true;
+
+            // a light made from code, added onto the scene (with no light map to push back)
+            case PointLight light:
+                light.Draw(sender, scene, seconds);
                 return true;
 
             default:

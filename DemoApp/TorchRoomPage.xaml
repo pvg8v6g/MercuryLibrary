@@ -1,0 +1,63 @@
+<Page x:Class="DemoApp.TorchRoomPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:mercury="using:MercuryLibrary.CanvasComponents">
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="320" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <ScrollViewer Grid.Column="0"
+                      Padding="16"
+                      Background="{ThemeResource LayerFillColorDefaultBrush}">
+            <StackPanel Spacing="10">
+                <TextBlock Text="Torch Room"
+                           Style="{ThemeResource TitleTextBlockStyle}" />
+
+                <TextBlock Text="A dark stone room with a standing torch in the middle and a character walking round it. The torch's light comes from its flame and stops at the walls. The walker has a soft shadow under the feet and a shadow thrown straight away from the torch, turning as they go round it: short and dark close to it, longer and fainter further out. North of the torch they pass behind it, and their shadow climbs the back wall when it reaches it."
+                           TextWrapping="Wrap"
+                           Opacity="0.8" />
+
+                <TextBlock Text="Room"
+                           Style="{ThemeResource SubtitleTextBlockStyle}" />
+                <TextBlock Text="Darkness" />
+                <Slider Minimum="0" Maximum="1" StepFrequency="0.05"
+                        Value="{x:Bind ViewModel.Darkness, Mode=TwoWay}" />
+                <CheckBox Content="Torch lit"
+                          IsChecked="{x:Bind ViewModel.TorchLit, Mode=TwoWay}" />
+
+                <TextBlock Text="Walker"
+                           Style="{ThemeResource SubtitleTextBlockStyle}" />
+                <CheckBox Content="Walking"
+                          IsChecked="{x:Bind ViewModel.Walking, Mode=TwoWay}" />
+                <TextBlock Text="Speed" />
+                <Slider Minimum="0.1" Maximum="3" StepFrequency="0.1"
+                        Value="{x:Bind ViewModel.Speed, Mode=TwoWay}" />
+                <TextBlock Text="Size of the circle" />
+                <Slider Minimum="0.3" Maximum="1.5" StepFrequency="0.05"
+                        Value="{x:Bind ViewModel.Size, Mode=TwoWay}" />
+
+                <TextBlock Text="Shadows"
+                           Style="{ThemeResource SubtitleTextBlockStyle}" />
+                <TextBlock Text="Under the feet" />
+                <Slider Minimum="0" Maximum="1" StepFrequency="0.05"
+                        Value="{x:Bind ViewModel.Contact, Mode=TwoWay}" />
+                <TextBlock Text="From the torch" />
+                <Slider Minimum="0" Maximum="1" StepFrequency="0.05"
+                        Value="{x:Bind ViewModel.TorchStrength, Mode=TwoWay}" />
+                <TextBlock Text="Softness (blur, pixels)" />
+                <Slider Minimum="0" Maximum="6" StepFrequency="0.25"
+                        Value="{x:Bind ViewModel.Softness, Mode=TwoWay}" />
+                <TextBlock Text="Tip fade (how dark the tip stays)" />
+                <Slider Minimum="0" Maximum="1" StepFrequency="0.05"
+                        Value="{x:Bind ViewModel.TipFade, Mode=TwoWay}" />
+            </StackPanel>
+        </ScrollViewer>
+
+        <mercury:GameCanvasView Grid.Column="1"
+                                UpdateRate="16.66666667"
+                                Sprites="{x:Bind ViewModel.Sprites, Mode=OneWay}" />
+    </Grid>
+</Page>

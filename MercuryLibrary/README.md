@@ -9,9 +9,10 @@ update loops within a modern Windows application using MVVM patterns.
 
 ### Version
 
-Current version: `1.0.39`
+Current version: `1.0.41`
 
 ### Features
+ - **Character shadows (v1.0.41)**: `CharacterShadow` draws the shadows a character throws, from the character's own picture with nothing to paint: a soft oval under the feet (`Contact`) and any number of silhouettes laid on the ground away from a light, the sun or the moon (`Casts`, each a `ShadowCast` with a direction, a length and a darkness). The silhouettes fade toward their tips and are softened a little, and with a `GroundRow` they hide behind map art like the character does. `PointLight.ReachAt` says how much of a light reaches a point (its falloff, cone and walls), so a game can tell which lights should throw a shadow.
 
 - **GameCanvasView**: A high-performance canvas control for WinUI 3 powered by Win2D, designed for real-time rendering and game-like applications.
 - **UpdateCallback**: A bindable property to hook into the game update loop from your ViewModel, allowing for clean MVVM-compliant logic.
@@ -51,6 +52,7 @@ Current version: `1.0.39`
  - **Bodies of water (v1.0.34)**: water regions can belong to a named body of water, each with its own level (`Water.SetLevel(body, level)`). Regions in the same body fill and drain together, so a canal and its lake drawn as several rectangles move as one, while two canals that don't touch can drain separately.
  - **Water splashes (v1.0.33)**: `Water.Splash(x, y, size)` sends rings out across the water from a point, for a footstep or something dropped in. The rings bend and shade the floor under them rather than drawing lines, break up along their length and drift with the current; bigger splashes churn the water where they go in and throw up drops (`Water.Spray`). `Water.DepthAt(x, y)` says how deep the water is at a point, so a game can tell who is standing in it.
  - **Water (v1.0.32)**: `Water` draws water from code with a pixel shader, so there are no animation frames or masks to make. Give it stretches of water (`WaterRegion`: a floor, the height of its banks, a flow and a shore width) and a `Level`: wherever the level is above the floor there's water, as deep as the difference. The floor shows through, tinted by depth, bright and clear along the shore and falling away into the dark, and bent by the swell. Rivers carry their glints downstream. Changing `Level` over time fills or drains it while you watch, and the ground it leaves stays wet for a while. Optional shoreline ripples light the floor along the shore. `WaterStyle` has presets for the sea, a clear river, a cave pool, a swamp and the cold grey of a dam.
+ - **Lights from code (v1.0.40)**: `PointLight` is a torch, lamp, campfire or crystal with no picture to paint: a spot on the ground, a height above it, a reach, a colour, a soft edge, flicker and an optional cone. With a `LightMap` it pushes the night back like a light picture does and adds a little glow. Give it the map art's `SceneHeights` and it lights the world in 3D: its reach runs up and down as well as across, and anything standing between a pixel and the light (a cliff, a wall, a boulder) throws that pixel into shadow, so light stops at walls. Without heights it's a soft circle.
  - **Drawing a scene off screen (v1.0.39)**: `SceneDrawing.Draw` draws any picture made from code (`Water`, `Waterfall`, `WaterSpray`, `Fog`, `Smoke`, `Lightning`) onto your own render target exactly as `GameCanvasView` does, so a scene can be saved as an image with its water and waterfalls in it.
  - **Shaped areas (v1.0.38)**: a water region can have an `Outline`, its corners in order round its edge, so a lake, a bend or a slanted bank isn't stuck to a rectangle: the water is only inside the shape and its shore slopes in from the shape's edge. A `Waterfall` or a `Distortion` such as `HeatHaze` can be given a `Clip` shape and only shows inside it.
  - **Walking behind map art (v1.0.37)**: pre-rendered map art with heights (`SceneHeights`) decides who is in front pixel by pixel, with no hand-cut layer over the player. Put a `SceneDepth` after the art and give pictures a `GroundRow` (where they stand on the ground); each is hidden wherever the art stands nearer the camera. A character walks behind a cliff, under an arch or behind a wall, and in front of it when they're in front.
@@ -59,6 +61,14 @@ Current version: `1.0.39`
  - **Masks (v1.0.31)**: a `PictureBox` can be cut by a greyscale mask image (`MaskPath`): white shows the picture, black or transparent hides it and grey shows it partly. `MaskViewport` picks the part of the mask laid over the picture, so one big mask can cut many tiles. It lets a repeating animated picture show only where it belongs, such as foam along one shore or light ripples in the shallows.
 
 ### Changes
+
+- 1.0.41
+  - Added `CharacterShadow`: put it just before a character in the sprites with the character's `ImagePath`, `Viewport`, X, Y, ScaleX and ScaleY. `Contact` (0 to 1) with `ContactWidth`/`ContactHeight` (picture pixels) is the oval under the feet; `Casts` is a list of `ShadowCast(Direction, Length, Opacity)`: direction in degrees on screen (0 east, 90 south) away from what lights them, length as a share of the character's height, darkness at the feet. `FeetRow` (null is the bottom row), `Color`, `Softness` (blur in screen pixels) and `TipFade` (how dark the tip is next to the feet). `GroundRow` hides it behind map art after a `SceneDepth`: a shadow lies flat, so each pixel is judged by the ground it lies on at the character's height (Shaders\ShadowOcclusion.hlsl), and it still shows on the ground in front of them. `Opacity` fades all of it. Only `GameCanvasView` draws it (it needs the character's bitmap); `SceneDrawing.Draw` skips it.
+  - Added `PointLight.ReachAt(shownAt, height)`: how much of the light reaches a point of the art, 0 to 1, worked out on the CPU as the shader does (falloff, cone and, with heights, whatever stands in the way). No brightness, flicker or colour.
+
+- 1.0.40
+  - Added `PointLight`: a light drawn from code. `GroundX`/`GroundY` (the spot on the ground it stands over, map pixels from the art's top left), `Elevation` (units of height above that ground), `Radius` (map pixels), `Color`, `Intensity`, `Softness`, `Flicker`, `FlickerSpeed`, `Seed`, `ConeWidth`/`ConeDirection` (degrees, 360 all round; 0 east, 90 south), `CastsShadows`, `Heights` and `RowsPerUnit` (the same as a `SceneDepth`'s). X/Y and ScaleX/ScaleY place the art it lights, like `Water`. The canvas draws every `PointLight` into the `LightMap`'s light and adds `Glow` of it where it sits in the list; with no light map it's added onto the scene. `SceneDrawing.Draw` draws it too.
+  - With heights, every pixel and the light are placed in the world (row plus height times RowsPerUnit), the reach is measured in 3D, and the line to the light is walked on screen: wherever the art stands higher than the line, the pixel is in shadow (Shaders\PointLight.hlsl).
 
 - 1.0.39
   - Added `SceneDrawing.Draw(sprite, sender, scene, seconds)`: draws a `Water`, `Waterfall` (honouring its `Clip`), `WaterSpray`, `Fog`, `Smoke` or `Lightning` onto any `CanvasRenderTarget` over what is already on it, at a time on the canvas clock, and returns false for anything else (images are drawn by the caller). `GameCanvasView` draws those pictures through it too, so an off-screen picture matches the canvas. Place the sprites (X, Y, scale) for the target before drawing, as on the canvas.
@@ -582,6 +592,35 @@ transition.Progress = Math.Min(1, transition.Progress + 1 / 60f);
 // caught from behind: the screen turns red over the first fifth
 transition.TintColor = Color.FromArgb(255, 255, 40, 30);
 transition.TintStrength = Math.Min(1, transition.Progress / 0.2f) * 0.85f;
+```
+
+#### Lights From Code
+
+```csharp
+// night, with a torch on the grass that stops at the rock beside it
+var heights = await SceneHeights.LoadAsync("map_height.png");
+sprites.Add(new PictureBox { ImagePath = "map.png" });
+sprites.Add(new LightMap { Ambient = Color.FromArgb(255, 34, 40, 82) });
+sprites.Add(new PointLight
+{
+    GroundX = 760, GroundY = 430, Elevation = 0.3f, Radius = 460,
+    Color = Color.FromArgb(255, 255, 176, 96), Flicker = 0.5f,
+    Heights = heights, RowsPerUnit = 185
+});
+```
+
+#### Character Shadows
+
+```csharp
+// a soft shadow under the hero, and a long one thrown east by the evening sun
+var hero = new PictureBox { ImagePath = "hero.png", Viewport = frame, X = 400, Y = 300, ScaleX = 2, ScaleY = 2 };
+sprites.Add(new CharacterShadow
+{
+    ImagePath = hero.ImagePath, Viewport = hero.Viewport, X = hero.X, Y = hero.Y, ScaleX = 2, ScaleY = 2,
+    Contact = 0.35f, ContactWidth = 24, ContactHeight = 8,
+    Casts = [new ShadowCast(Direction: 340, Length: 1.3f, Opacity: 0.3f)]
+});
+sprites.Add(hero);
 ```
 
 #### Drawing a Scene Off Screen

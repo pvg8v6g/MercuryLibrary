@@ -8,7 +8,7 @@
         mc:Ignorable="d"
         Title="Mercury Library Demo App">
 
-    <TabView IsAddTabButtonVisible="False" TabWidthMode="SizeToContent">
+    <TabView x:Name="Tabs" IsAddTabButtonVisible="False" TabWidthMode="SizeToContent">
         <TabViewItem Header="Image Effects" IsClosable="False">
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -115,6 +115,18 @@
 
         <TabViewItem Header="Walk Behind" IsClosable="False">
             <local:WalkBehindPage />
+        </TabViewItem>
+
+        <TabViewItem Header="Lights" IsClosable="False">
+            <local:LightsPage />
+        </TabViewItem>
+
+        <TabViewItem Header="Shadows" IsClosable="False">
+            <local:ShadowsPage />
+        </TabViewItem>
+
+        <TabViewItem Header="Torch Room" IsClosable="False">
+            <local:TorchRoomPage />
         </TabViewItem>
 
         <TabViewItem Header="Waterfall" IsClosable="False">

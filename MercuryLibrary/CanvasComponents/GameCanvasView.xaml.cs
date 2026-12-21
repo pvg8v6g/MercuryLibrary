@@ -487,9 +487,18 @@ public sealed partial class GameCanvasView
                             // the darkness, pushed back by every light in the sprites
                             if (sprite is LightMap darkness)
                             {
-                                var lit = DrawLightMap(sender, accumulator, darkness, spriteSnapshot);
+                                var lit = DrawLightMap(sender, accumulator, darkness, spriteSnapshot, seconds);
                                 accumulator.Dispose();
                                 accumulator = lit;
+                                continue;
+                            }
+
+                            // a light made from code: with a light map it has already lifted the darkness and only its glow is
+                            // added here, without one it's added straight onto the scene
+                            if (sprite is PointLight pointLight)
+                            {
+                                var share = lightMap is null ? 1.0f : lightMap.Glow;
+                                if (share > 0.0f) pointLight.Draw(sender, accumulator, seconds, share);
                                 continue;
                             }
 
@@ -501,6 +510,14 @@ public sealed partial class GameCanvasView
                                 using var glowDs = accumulator.CreateDrawingSession();
                                 glowDs.Blend = CanvasBlend.Add;
                                 DrawSprite(glowDs, sender, glowBitmap, sprite, MaskOf(sprite), lightMap.Glow);
+                                continue;
+                            }
+
+                            // a character's shadows, drawn from the character's own picture
+                            if (sprite is CharacterShadow shadow)
+                            {
+                                if (!string.IsNullOrEmpty(shadow.ImagePath) && _bitmapCache.TryGetValue(shadow.ImagePath, out var shadowBitmap))
+                                    shadow.Draw(sender, accumulator, shadowBitmap, groundRows);
                                 continue;
                             }
 
@@ -907,12 +924,19 @@ public sealed partial class GameCanvasView
     }
 
     private CanvasRenderTarget DrawLightMap(ICanvasResourceCreatorWithDpi sender, CanvasRenderTarget scene, LightMap lightMap,
-        PictureBox[] sprites)
+        PictureBox[] sprites, double seconds)
     {
         using var light = new CanvasRenderTarget(sender, scene.Size);
         using (var ds = light.CreateDrawingSession())
         {
             ds.Clear(Color.FromArgb(255, lightMap.Ambient.R, lightMap.Ambient.G, lightMap.Ambient.B));
+        }
+
+        // lights made from code add themselves in, each in its own drawing session
+        foreach (var pointLight in sprites.OfType<PointLight>()) pointLight.Draw(sender, light, seconds);
+
+        using (var ds = light.CreateDrawingSession())
+        {
             ds.Blend = CanvasBlend.Add;
             foreach (var sprite in sprites)
             {

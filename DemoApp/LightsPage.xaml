@@ -1,0 +1,85 @@
+<Page x:Class="DemoApp.LightsPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:mercury="using:MercuryLibrary.CanvasComponents">
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="320" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <ScrollViewer Grid.Column="0"
+                      Padding="16"
+                      Background="{ThemeResource LayerFillColorDefaultBrush}">
+            <StackPanel Spacing="10">
+                <TextBlock Text="Lights"
+                           Style="{ThemeResource TitleTextBlockStyle}" />
+
+                <TextBlock Text="Lights made from code, with no picture painted for them, at night on map art with the height under every pixel. A torch on the grass east of the rock, a campfire down in the gorge and a crystal on the low grass to the west. Each light reaches across the ground and up and down, and anything standing between a pixel and the light throws it into shadow, so the rock casts long shadows and the gorge walls hold the campfire in."
+                           TextWrapping="Wrap"
+                           Opacity="0.8" />
+
+                <TextBlock Text="Darkness" />
+                <Slider Minimum="0" Maximum="1" StepFrequency="0.05"
+                        Value="{x:Bind ViewModel.Darkness, Mode=TwoWay}" />
+
+                <CheckBox Content="Light in 3D from the heights"
+                          IsChecked="{x:Bind ViewModel.UseHeights, Mode=TwoWay}" />
+
+                <TextBlock Text="Light"
+                           Style="{ThemeResource SubtitleTextBlockStyle}" />
+                <ComboBox HorizontalAlignment="Stretch"
+                          ItemsSource="{x:Bind ViewModel.LightNames}"
+                          SelectedItem="{x:Bind ViewModel.SelectedName, Mode=TwoWay}" />
+
+                <CheckBox Content="On"
+                          IsChecked="{x:Bind ViewModel.IsOn, Mode=TwoWay}" />
+                <CheckBox Content="Casts shadows"
+                          IsChecked="{x:Bind ViewModel.CastsShadows, Mode=TwoWay}" />
+                <CheckBox Content="Go round in a circle"
+                          IsChecked="{x:Bind ViewModel.Circle, Mode=TwoWay}" />
+
+                <TextBlock Text="Across (map pixels)" />
+                <Slider Minimum="0" Maximum="1008" StepFrequency="1"
+                        Value="{x:Bind ViewModel.LightX, Mode=TwoWay}" />
+
+                <TextBlock Text="Down (map pixels)" />
+                <Slider Minimum="0" Maximum="1008" StepFrequency="1"
+                        Value="{x:Bind ViewModel.LightY, Mode=TwoWay}" />
+
+                <TextBlock Text="Height above the ground (levels)" />
+                <Slider Minimum="0" Maximum="2" StepFrequency="0.05"
+                        Value="{x:Bind ViewModel.Elevation, Mode=TwoWay}" />
+
+                <TextBlock Text="Reach (map pixels)" />
+                <Slider Minimum="40" Maximum="900" StepFrequency="10"
+                        Value="{x:Bind ViewModel.Radius, Mode=TwoWay}" />
+
+                <TextBlock Text="Brightness" />
+                <Slider Minimum="0" Maximum="2" StepFrequency="0.05"
+                        Value="{x:Bind ViewModel.Intensity, Mode=TwoWay}" />
+
+                <TextBlock Text="Soft edge" />
+                <Slider Minimum="0" Maximum="1" StepFrequency="0.05"
+                        Value="{x:Bind ViewModel.Softness, Mode=TwoWay}" />
+
+                <TextBlock Text="Flicker" />
+                <Slider Minimum="0" Maximum="1" StepFrequency="0.05"
+                        Value="{x:Bind ViewModel.Flicker, Mode=TwoWay}" />
+
+                <TextBlock Text="Cone width (360 shines all round)" />
+                <Slider Minimum="10" Maximum="360" StepFrequency="5"
+                        Value="{x:Bind ViewModel.ConeWidth, Mode=TwoWay}" />
+
+                <TextBlock Text="Cone direction (0 east, 90 south)" />
+                <Slider Minimum="0" Maximum="360" StepFrequency="5"
+                        Value="{x:Bind ViewModel.ConeDirection, Mode=TwoWay}" />
+            </StackPanel>
+        </ScrollViewer>
+
+        <mercury:GameCanvasView Grid.Column="1"
+                                UpdateRate="16.66666667"
+                                Sprites="{x:Bind ViewModel.Sprites, Mode=OneWay}" />
+    </Grid>
+</Page>
