@@ -68,6 +68,9 @@ public class Water : PictureBox
     // a splash at least this big throws up drops
     private const float DropSize = 0.7f;
 
+    // how many rows of the floor plan can be empty inside one piece of art
+    private const int PlanGap = 4;
+
     #endregion
 
     #region Fields
@@ -194,6 +197,26 @@ public class Water : PictureBox
             }
 
             OnPropertyChanged();
+        }
+    }
+
+    /// <summary>
+    /// How many map pixels up the screen one unit of height shows, the art's scale (the same as a
+    /// <see cref="SceneDepth"/>'s). With <see cref="Heights"/> it lets the shoreline ripples tell where art stands in the
+    /// water from where it only covers water behind it, so they ring the foot of a spire and don't climb its sides.
+    /// 0 (the default) treats every edge of raised art as a shore.
+    /// </summary>
+    public float RowsPerUnit
+    {
+        get;
+        set
+        {
+            lock (_lock)
+            {
+                if (!SetField(ref field, value)) return;
+                _heightBitmap?.Dispose();
+                _heightBitmap = null;
+            }
         }
     }
 
@@ -1108,7 +1131,8 @@ public class Water : PictureBox
     }
 
     // the heights as a picture the shader reads pixel for pixel: red the height between HeightMin and HeightMin +
-    // HeightRange, blue 1 where there is one (no height reads as the top of the range)
+    // HeightRange, blue 1 where there is one (no height reads as the top of the range), green the lowest level that still
+    // touches the art there, in the same range (0 is any level)
     private CanvasBitmap? HeightBitmap(CanvasDevice device)
     {
         if (_heights is not { } heights) return null;
@@ -1116,6 +1140,7 @@ public class Water : PictureBox
 
         var range = HeightRange;
         var values = new Half[heights.Width * heights.Height * 4];
+        var touched = RowsPerUnit > 0 ? TouchedFrom(heights, RowsPerUnit) : null;
         for (var y = 0; y < heights.Height; y++)
         {
             for (var x = 0; x < heights.Width; x++)
@@ -1124,7 +1149,7 @@ public class Water : PictureBox
                 var i = ((y * heights.Width) + x) * 4;
                 var none = float.IsNaN(h);
                 values[i + 0] = (Half) (none ? 1.0f : Math.Clamp((h - heights.Min) / range, 0, 1));
-                values[i + 1] = (Half) 0.0f;
+                values[i + 1] = (Half) (none || touched is null ? 0.0f : Math.Clamp((touched[(y * heights.Width) + x] - heights.Min) / range, 0, 1));
                 values[i + 2] = (Half) (none ? 0.0f : 1.0f);
                 values[i + 3] = (Half) 1.0f;
             }
@@ -1136,6 +1161,54 @@ public class Water : PictureBox
             CanvasAlphaMode.Premultiplied);
         _heightDevice = device;
         return _heightBitmap;
+    }
+
+    // for every pixel, the lowest level water can be at and still touch the art there. The surface seen at a pixel is over
+    // the ground `level * rows` rows further down, so as the level drops that spot moves back from the foot of the art,
+    // through the art and out behind it. Lower than that, the pixel only covers water behind the art
+    private static float[] TouchedFrom(SceneHeights heights, float rows)
+    {
+        var width = heights.Width;
+        var height = heights.Height;
+        var plan = PointLight.TextureOf(heights).Plan(rows);
+        var touched = new float[width * height];
+        Parallel.For(0, width, x =>
+        {
+            // the picture row the top of the art on each ground row shows at
+            var tops = new float[height];
+            for (var row = 0; row < height; row++)
+            {
+                var tallest = plan[(row * width) + x];
+                tops[row] = float.IsNaN(tallest) ? float.MaxValue : row - (tallest * rows);
+            }
+
+            // art that reaches the picture's top edge stands on this row there, and what is behind it is off the picture: it
+            // counts as going on (a cliff running up into the next map)
+            var edge = heights[x, 0];
+            var cut = float.IsNaN(edge) ? int.MinValue : (int) MathF.Round(edge * rows) + PlanGap;
+
+            for (var y = 0; y < height; y++)
+            {
+                var h = heights[x, y];
+                if (float.IsNaN(h)) continue;
+
+                // back from the foot of the art while the art there still shows at this pixel or higher. A few empty rows are
+                // slopes too steep to show every row, not the back of the art, and ground past the picture's bottom edge
+                // isn't known, so the art counts as going on there too
+                var foot = (int) MathF.Round(y + (h * rows));
+                var lowest = y + (heights.Min * rows);
+                var last = Math.Max(Math.Min(foot, height), 0);
+                var row = last;
+                while (row >= lowest && row >= last - PlanGap && row > cut && row >= 0)
+                {
+                    if (row < height && tops[row] <= y + 0.5f) last = row;
+                    row--;
+                }
+
+                touched[(y * width) + x] = row < lowest || (row <= cut && row >= last - PlanGap) ? heights.Min : (last - y) / rows;
+            }
+        });
+        return touched;
     }
 
     private float HeightRange => _heights is { } heights ? Math.Max(heights.Max - heights.Min, 0.001f) : 1.0f;

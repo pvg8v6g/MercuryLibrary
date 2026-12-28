@@ -9,9 +9,10 @@ update loops within a modern Windows application using MVVM patterns.
 
 ### Version
 
-Current version: `1.0.42`
+Current version: `1.0.43`
 
 ### Features
+ - **Shoreline ripples stay at the foot of tall art (v1.0.43)**: give a `Water` with heights the art's `RowsPerUnit` and its shoreline ripples ring the foot of a spire or pillar standing in the water instead of climbing its sides.
  - **Sun shadows from the heights (v1.0.42)**: `SunShadow` lays the shadows map art throws from the sun or moon over the art, worked out from its `SceneHeights`: cliffs, walls, buildings, rocks and pillars shade the ground and anything lower behind them, with soft edges. Turn `Direction` and `Length` with the clock and they swing round and lengthen toward dusk; they use the same meaning as a `ShadowCast`, so the art's shadows and the characters' agree. It is worked out again only when the sun has moved enough (`Redraw`). `ShadeAt` tells you on the CPU how much of the sun a spot gets, to dim a character in a cliff's shadow or take away their own sun shadow there. Replaces a painted shadow layer.
  - **Lights shade by the way surfaces face (v1.0.42)**: with heights, a `PointLight` works out which way every pixel's surface faces from the heights round it and darkens surfaces turned away from the light (the far side of a pillar or rock, a wall facing away). Facing never adds light: everything that faces the light keeps what its distance gives it, floors included. Nothing new to make: it comes from the same heights file. `Facing` (0 to 1) sets how much it matters and `FacingWrap` how soft the turn is.
  - **Character shadows (v1.0.41)**: `CharacterShadow` draws the shadows a character throws, from the character's own picture with nothing to paint: a soft oval under the feet (`Contact`) and any number of silhouettes laid on the ground away from a light, the sun or the moon (`Casts`, each a `ShadowCast` with a direction, a length and a darkness). The silhouettes fade toward their tips and are softened a little, and with a `GroundRow` they hide behind map art like the character does. `PointLight.ReachAt` says how much of a light reaches a point (its falloff, cone and walls), so a game can tell which lights should throw a shadow.
@@ -63,6 +64,10 @@ Current version: `1.0.42`
  - **Masks (v1.0.31)**: a `PictureBox` can be cut by a greyscale mask image (`MaskPath`): white shows the picture, black or transparent hides it and grey shows it partly. `MaskViewport` picks the part of the mask laid over the picture, so one big mask can cut many tiles. It lets a repeating animated picture show only where it belongs, such as foam along one shore or light ripples in the shallows.
 
 ### Changes
+
+- 1.0.43
+  - Added `Water.RowsPerUnit` (the same as a `SceneDepth`'s, 0 by default). With `Heights`, the shoreline ripples used to follow every edge where raised art is next to water on the picture, all the way up a spire standing in a lake. With the art's scale set, they only follow edges where the water touches the art. 0 draws exactly as 1.0.42.
+  - Known limit: art cut off by the picture's top edge counts as going on past it (a cliff running into the next map), so a spire whose tip is cut off there keeps its ripples.
 
 - 1.0.42
   - New `SunShadow` (with `Shaders\SunShadow.hlsl`): the art's own shadows from the sun or moon, from its heights: `Heights`, `RowsPerUnit`, `Direction` (degrees, 0 east, 90 south), `Length` (shadow length per height of what throws it), `Color`, `Opacity`, `Redraw` (degrees the sun must turn before it is worked out again), and `ShadeAt(ground, height)` on the CPU. Put it in the Sprites just after the map art.
@@ -477,6 +482,9 @@ Terrain heights: the water fills the real ground under the picture instead of th
 ```csharp
 // the heights file comes from the art pipeline with the map picture, the same size and lined up with it
 water.Heights = await SceneHeights.LoadAsync("Maps/Height/map46.png");
+
+// how many map rows one unit of height shows, so the shoreline ripples don't climb tall art standing in the water
+water.RowsPerUnit = 185;
 
 // the region only says where the water can be; the level fills the ground under it
 water.Regions = [new WaterRegion(new Rect(280, 0, 470, 1008), Floor: 0.125f, Bank: 1.0f, Flow: new Vector2(0, 30), Body: "River")];

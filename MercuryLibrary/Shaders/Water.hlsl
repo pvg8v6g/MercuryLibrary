@@ -5,8 +5,9 @@
 // Input 1 is the water's field laid over the scene: red and green are the flow (0.5 is still), blue is the height of
 // the bed. Input 2 is each pixel's water level (red) and wet line (green), from its body of water. Where the water level
 // is above the bed there's water, as deep as the difference. Input 4 is the ground's own heights (optional), pixel for
-// pixel: red the height, blue 1 where there is one. Where there is one it's the bed, so the water fills the real terrain
-// with a sharp shore; elsewhere the field's bed is used.
+// pixel: red the height, blue 1 where there is one, green the lowest level the water could be at and still touch the art
+// there (see shoreHeight). Where there is a height it's the bed, so the water fills the real terrain with a sharp shore;
+// elsewhere the field's bed is used.
 //
 // Besides the water itself it draws optional shoreline ripples: a web of light on the floor of the shallows along the
 // shore, fading out into the water. They stay on the water.
@@ -116,6 +117,16 @@ float noise(float2 p)
     float c = hash(i + float2(0, 1));
     float d = hash(i + float2(1, 1));
     return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
+}
+
+// a neighbour's height (input 4), for measuring how near the shore is. Tall art covers the water a long way behind it, so
+// the top of a spire is next to water it doesn't stand in: where the water passes behind the art instead of touching it
+// (the level is under the neighbour's green), it's no shore and counts as the floor here
+float shoreHeight(float4 neighbour, float own, float level)
+{
+    float above = HeightMin + neighbour.r * HeightRange - level;
+    float behind = HeightMin + neighbour.g * HeightRange - level;
+    return lerp(neighbour.r, own, step(0.0, above) * smoothstep(0.0, 0.03, behind));
 }
 
 // the surface's swell at p (map pixels), 0 to 1
@@ -397,8 +408,11 @@ D2D_PS_ENTRY(main)
     float rise = length(float2(rx, ry)) * BedRange / 16.0;
     if (real)
     {
-        rx = D2DSampleInputAtOffset(4, float2(reach, 0)).r - D2DSampleInputAtOffset(4, float2(-reach, 0)).r;
-        ry = D2DSampleInputAtOffset(4, float2(0, reach)).r - D2DSampleInputAtOffset(4, float2(0, -reach)).r;
+        float level = LevelMin + levels.r * LevelRange;
+        rx = shoreHeight(D2DSampleInputAtOffset(4, float2(reach, 0)), ground.r, level) -
+             shoreHeight(D2DSampleInputAtOffset(4, float2(-reach, 0)), ground.r, level);
+        ry = shoreHeight(D2DSampleInputAtOffset(4, float2(0, reach)), ground.r, level) -
+             shoreHeight(D2DSampleInputAtOffset(4, float2(0, -reach)), ground.r, level);
         rise = length(float2(rx, ry)) * HeightRange / 16.0;
     }
     float fromShore = depth / max(rise, 0.0001);
