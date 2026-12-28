@@ -15,7 +15,7 @@
         <!-- NuGet Package Properties -->
         <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
         <PackageId>MercuryLibrary</PackageId>
-        <Version>1.0.43</Version>
+        <Version>1.0.44</Version>
         <Authors>Mercury Authors</Authors>
         <Description>A WinUI 3 component library for Mercury projects.</Description>
         <PackageProjectUrl>https://github.com/philb/MercuryLibrary</PackageProjectUrl>
@@ -46,9 +46,12 @@
         <EmbeddedResource Include="Shaders\PointLight.bin" LogicalName="MercuryLibrary.Shaders.PointLight.bin"/>
         <EmbeddedResource Include="Shaders\SunShadow.bin" LogicalName="MercuryLibrary.Shaders.SunShadow.bin"/>
         <EmbeddedResource Include="Shaders\ShadowOcclusion.bin" LogicalName="MercuryLibrary.Shaders.ShadowOcclusion.bin"/>
+        <EmbeddedResource Include="Shaders\TerrainVertex.bin" LogicalName="MercuryLibrary.Shaders.TerrainVertex.bin"/>
+        <EmbeddedResource Include="Shaders\TerrainPixel.bin" LogicalName="MercuryLibrary.Shaders.TerrainPixel.bin"/>
         <None Include="Shaders\Water.hlsl"/>
         <None Include="Shaders\Waterfall.hlsl"/>
         <None Include="Shaders\Occlusion.hlsl"/>
+        <None Include="Shaders\Terrain.hlsl"/>
         <None Include="Shaders\build_shaders.bat"/>
     </ItemGroup>
 

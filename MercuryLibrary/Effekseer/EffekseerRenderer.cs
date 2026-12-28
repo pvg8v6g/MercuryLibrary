@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
+using MercuryLibrary.Direct3D;
 using MercuryLibrary.ImageComponents;
 using Microsoft.Graphics.Canvas;
-using WinRT;
 
 namespace MercuryLibrary.Effekseer;
 
@@ -19,11 +19,6 @@ internal sealed class EffekseerRenderer : IDisposable
 
     // Effekseer effects are made to run at 60 frames a second
     private const double FramesPerSecond = 60.0;
-
-    // Windows.Graphics.DirectX.Direct3D11.IDirect3DDxgiInterfaceAccess, and what's asked of it
-    private static readonly Guid DxgiInterfaceAccess = new("A9B3D012-3DF2-4EE3-B8D1-8695F457D3C1");
-    private static readonly Guid D3D11Device = new("db6f6ddb-ac77-4e88-8253-819df9bbf140");
-    private static readonly Guid D3D11Texture2D = new("6f15aaf2-d208-4e89-9ab4-489535d34f9c");
 
     #endregion
 
@@ -97,7 +92,7 @@ internal sealed class EffekseerRenderer : IDisposable
 
             var partCount = (sprite.Source ?? sprite)._partCount;
 
-            var texture = GetDxgiInterface(scene, D3D11Texture2D);
+            var texture = Direct3DInterop.GetDxgiInterface(scene, Direct3DInterop.Texture2D);
             if (texture == IntPtr.Zero) return;
 
             try
@@ -261,7 +256,7 @@ internal sealed class EffekseerRenderer : IDisposable
         if (_unavailable && ReferenceEquals(device, _device)) return false;
         _device = device;
 
-        var d3dDevice = GetDxgiInterface(device, D3D11Device);
+        var d3dDevice = Direct3DInterop.GetDxgiInterface(device, Direct3DInterop.Device);
         if (d3dDevice == IntPtr.Zero)
         {
             _unavailable = true;
@@ -297,26 +292,6 @@ internal sealed class EffekseerRenderer : IDisposable
 
         EffekseerNative.Destroy(_context);
         _context = IntPtr.Zero;
-    }
-
-    // the Direct3D object under a Win2D one (its device, or a render target's texture). Release what's returned
-    private static unsafe IntPtr GetDxgiInterface(object winrtObject, Guid iid)
-    {
-        var unknown = ((IWinRTObject) winrtObject).NativeObject.ThisPtr;
-        var accessIid = DxgiInterfaceAccess;
-        if (Marshal.QueryInterface(unknown, in accessIid, out var access) != 0) return IntPtr.Zero;
-
-        try
-        {
-            // IDirect3DDxgiInterfaceAccess::GetInterface, the first method after IUnknown's three
-            var getInterface = (delegate* unmanaged[Stdcall]<IntPtr, Guid*, IntPtr*, int>) (*(IntPtr**) access)[3];
-            IntPtr result;
-            return getInterface(access, &iid, &result) == 0 ? result : IntPtr.Zero;
-        }
-        finally
-        {
-            Marshal.Release(access);
-        }
     }
 
     #endregion

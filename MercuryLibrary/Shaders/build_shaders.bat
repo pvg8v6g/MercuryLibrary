@@ -1,5 +1,5 @@
 @echo off
-rem Compiles the library's pixel shaders into the .bin files it embeds. Run it after changing a .hlsl file.
+rem Compiles the library's shaders into the .bin files it embeds. Run it after changing a .hlsl file.
 setlocal
 set KIT=C:\Program Files (x86)\Windows Kits\10
 set VER=10.0.19041.0
@@ -14,4 +14,6 @@ cd /d "%~dp0"
 %FXC% /nologo /T ps_4_0 /O3 /E main /D D2D_FULL_SHADER /D D2D_ENTRY=main /I %INC% /Fo PointLight.bin PointLight.hlsl || exit /b 1
 %FXC% /nologo /T ps_4_0 /O3 /E main /D D2D_FULL_SHADER /D D2D_ENTRY=main /I %INC% /Fo SunShadow.bin SunShadow.hlsl || exit /b 1
 %FXC% /nologo /T ps_4_0 /O3 /E main /D D2D_FULL_SHADER /D D2D_ENTRY=main /I %INC% /Fo ShadowOcclusion.bin ShadowOcclusion.hlsl || exit /b 1
+%FXC% /nologo /T vs_4_0 /O3 /E vertex /Fo TerrainVertex.bin Terrain.hlsl || exit /b 1
+%FXC% /nologo /T ps_4_0 /O3 /E pixel /Fo TerrainPixel.bin Terrain.hlsl || exit /b 1
 echo Shaders built.

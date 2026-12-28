@@ -9,9 +9,10 @@ update loops within a modern Windows application using MVVM patterns.
 
 ### Version
 
-Current version: `1.0.43`
+Current version: `1.0.44`
 
 ### Features
+ - **Land in 3D (v1.0.44)**: `TerrainView` shows a height map in 3D with a ground picture laid over it. Orbit round it, move over it and zoom, or switch to `Walk` and walk through it at eye height. Level ground shows the picture exactly as it was painted, and slopes are shaded by the way they face. It draws with Direct3D 11 on the device Win2D already uses, so it needs no other package. It draws on a thread of its own, and only when something changes, so the page around it stays free.
  - **Shoreline ripples stay at the foot of tall art (v1.0.43)**: give a `Water` with heights the art's `RowsPerUnit` and its shoreline ripples ring the foot of a spire or pillar standing in the water instead of climbing its sides.
  - **Sun shadows from the heights (v1.0.42)**: `SunShadow` lays the shadows map art throws from the sun or moon over the art, worked out from its `SceneHeights`: cliffs, walls, buildings, rocks and pillars shade the ground and anything lower behind them, with soft edges. Turn `Direction` and `Length` with the clock and they swing round and lengthen toward dusk; they use the same meaning as a `ShadowCast`, so the art's shadows and the characters' agree. It is worked out again only when the sun has moved enough (`Redraw`). `ShadeAt` tells you on the CPU how much of the sun a spot gets, to dim a character in a cliff's shadow or take away their own sun shadow there. Replaces a painted shadow layer.
  - **Lights shade by the way surfaces face (v1.0.42)**: with heights, a `PointLight` works out which way every pixel's surface faces from the heights round it and darkens surfaces turned away from the light (the far side of a pillar or rock, a wall facing away). Facing never adds light: everything that faces the light keeps what its distance gives it, floors included. Nothing new to make: it comes from the same heights file. `Facing` (0 to 1) sets how much it matters and `FacingWrap` how soft the turn is.
@@ -64,6 +65,14 @@ Current version: `1.0.43`
  - **Masks (v1.0.31)**: a `PictureBox` can be cut by a greyscale mask image (`MaskPath`): white shows the picture, black or transparent hides it and grey shows it partly. `MaskViewport` picks the part of the mask laid over the picture, so one big mask can cut many tiles. It lets a repeating animated picture show only where it belongs, such as foam along one shore or light ripples in the shallows.
 
 ### Changes
+
+- 1.0.44
+  - Added `TerrainView` (namespace `MercuryLibrary.TerrainComponents`), a control showing land in 3D. `Heights` is the land and `Ground` the picture on it, laid on from straight above (none leaves it white). `GroundTileSize` is how many map pixels one copy of the picture covers before it repeats, or 0 (the default) for one copy over all the land. `Shading` (0 to 1) is how much slopes are lit and shaded, and `SkyColor` the background. All can be bound.
+  - `TerrainView.Mode`: `Orbit` (drag to turn, drag with the right or middle button or with Shift held to move, wheel to zoom) or `Walk` (W A S D or the arrow keys, Shift for faster, drag to look). `EyeHeight` and `WalkSpeed` are in map pixels. Walking follows the ground up and down but isn't stopped by cliffs, only by the edge of the land and holes in it. `ResetCamera()` looks at the whole of the land again; `Camera` (a `TerrainCamera`) can be read or set from code, with `Redraw()` after.
+  - Added `TerrainHeights`: a grid of heights seen from straight above (a `SceneHeights` is by place on a slanted picture instead), NaN where there's no land. `FromTiltedMap(columns, rows, values, step, cameraAngle, rowsPerUnit)` gives a map drawn by a tilted camera its true proportions. `GroundAt(x, z)` is the height at a place. Setting new heights over the same area keeps the camera where it is.
+  - Added `TerrainImage`: a picture read with `LoadAsync(path)` or made from RGBA bytes.
+  - Known limit: the ground picture is laid on from above, so it stretches down steep cliffs.
+  - The demo app has a Terrain 3D tab.
 
 - 1.0.43
   - Added `Water.RowsPerUnit` (the same as a `SceneDepth`'s, 0 by default). With `Heights`, the shoreline ripples used to follow every edge where raised art is next to water on the picture, all the way up a spire standing in a lake. With the art's scale set, they only follow edges where the water touches the art. 0 draws exactly as 1.0.42.
@@ -668,6 +677,24 @@ foreach (var sprite in sprites)
     ds.DrawImage(bitmaps[sprite.ImagePath], sprite.X, sprite.Y);
 }
 await scene.SaveAsync(path, CanvasBitmapFileFormat.Png);
+```
+
+#### Land in 3D
+
+```xml
+<terrain:TerrainView xmlns:terrain="using:MercuryLibrary.TerrainComponents"
+                     Heights="{x:Bind ViewModel.Heights, Mode=OneWay}"
+                     Ground="{x:Bind ViewModel.Ground, Mode=OneWay}"
+                     Mode="{x:Bind ViewModel.CameraMode, Mode=OneWay}" />
+```
+
+```csharp
+// a 1008 x 1008 map with a height every 2 pixels, in levels, drawn by a camera at 30 degrees
+// where one level lifts the ground 209 rows up the map
+Heights = TerrainHeights.FromTiltedMap(505, 505, levels, step: 2, cameraAngle: 30, rowsPerUnit: 209);
+Ground = await TerrainImage.LoadAsync("Graphics/map_ground.png");
+
+CameraMode = TerrainViewMode.Walk;   // or Orbit
 ```
 
 ### Dependencies

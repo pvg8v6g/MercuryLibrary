@@ -113,6 +113,10 @@
             <local:TerrainWaterPage />
         </TabViewItem>
 
+        <TabViewItem Header="Terrain 3D" IsClosable="False">
+            <local:Terrain3DPage />
+        </TabViewItem>
+
         <TabViewItem Header="Walk Behind" IsClosable="False">
             <local:WalkBehindPage />
         </TabViewItem>
