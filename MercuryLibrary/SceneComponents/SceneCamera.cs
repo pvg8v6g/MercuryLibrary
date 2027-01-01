@@ -40,6 +40,9 @@ public sealed record SceneCamera(Vector3 Middle, float Tall)
         return new Vector2(((at.X / at.W) + 1) / 2 * width, (1 - (at.Y / at.W)) / 2 * height);
     }
 
+    /// <summary>How far a picture of this height has moved over the world, in its pixels from its top left: what weather and fog on a flat canvas are scrolled by to stay put.</summary>
+    public Vector2 Scroll(float height) => new Vector2(Vector3.Dot(Middle, Right), -Vector3.Dot(Middle, Up)) * (height / Tall);
+
     /// <summary>What lies under a spot of the picture: where the look starts and which way it goes, one long.</summary>
     public (Vector3 From, Vector3 Way) FromPicture(Vector2 spot, float width, float height)
     {

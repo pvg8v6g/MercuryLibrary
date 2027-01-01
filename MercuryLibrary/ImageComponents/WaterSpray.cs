@@ -33,7 +33,7 @@ public class WaterSpray : PictureBox
         if (drops.Count == 0) return;
 
         using var ds = scene.CreateDrawingSession();
-        foreach (var (position, radius, alpha) in drops)
+        foreach (var (position, radius, alpha, _) in drops)
         {
             ds.FillCircle(position, radius, Color.FromArgb((byte) (210 * alpha), 228, 240, 244));
         }

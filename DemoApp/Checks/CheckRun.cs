@@ -50,6 +50,14 @@ internal static class CheckRun
                     await FlatWater.RunAsync(beds, to);
                     await File.WriteAllTextAsync(report, "Done.");
                     break;
+                // land in joined pieces, and the same in one piece
+                case ["--borders", var assets, var lands, _]:
+                    await File.WriteAllLinesAsync(report, await BorderShots.RunAsync(assets, lands, to));
+                    break;
+                // lamps and night, the sun, fog, smoke and waterfalls
+                case ["--lights", var game, var assets, _]:
+                    await File.WriteAllLinesAsync(report, await LightShots.RunAsync(game, assets, to));
+                    break;
                 // what an editor shows over land, what's under its pointer, and how quick land is while it's painted
                 case ["--editor", var game, var assets, var lands, _]:
                     await File.WriteAllLinesAsync(report, await EditorShots.RunAsync(game, assets, lands, to));

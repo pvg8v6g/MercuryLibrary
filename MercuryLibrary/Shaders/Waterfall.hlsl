@@ -5,10 +5,13 @@
 // through the water and bent by it, light running down in streaks, a glassy lip where it curls over the edge, ragged
 // sides, thin places where the rock shows through, and a ragged foot that fades into the water below.
 
+// A 3D scene has its own inputs (SceneWaterfall.hlsl).
+#ifndef IN_SCENE
 #define D2D_INPUT_COUNT 1
 #define D2D_INPUT0_COMPLEX
 #define D2D_REQUIRES_SCENE_POSITION
 #include "d2d1effecthelpers.hlsli"
+#endif
 
 float Time;
 

@@ -26,6 +26,9 @@ internal static unsafe class D3D11
     public const uint FormatDepth32 = 40;
     public const uint FormatFloat1 = 41;
     public const uint FormatIndex32 = 42;
+    public const uint FormatAny16 = 53;
+    public const uint FormatDepth16 = 55;
+    public const uint FormatDepth16Seen = 56;
     public const uint FormatBgra8 = 87;
     public const uint FormatBgra8Any = 90;
     public const uint FormatBgra8Screen = 91;
@@ -41,6 +44,8 @@ internal static unsafe class D3D11
     public const uint BindDepth = 0x40;
 
     public const uint MiscGenerateMips = 0x1;
+
+    public const uint MiscCube = 0x4;
 
     public const uint AddressWrap = 1;
     public const uint AddressClamp = 3;
@@ -59,6 +64,7 @@ internal static unsafe class D3D11
     public const uint BlendOne = 2;
     public const uint BlendSourceAlpha = 5;
     public const uint BlendInverseSourceAlpha = 6;
+    public const uint BlendSecondColor = 16;
 
     private const uint FilterLinear = 0x15;
     private const uint FilterPoint = 0;
@@ -204,12 +210,31 @@ internal static unsafe class D3D11
         return result;
     }
 
-    public static IntPtr CreateDepthView(IntPtr device, IntPtr resource, uint format, bool isSampled = false)
+    // a shader can read the depth at the same time when it's only read here as well
+    public static IntPtr CreateDepthView(IntPtr device, IntPtr resource, uint format, bool isSampled = false, bool isDepthRead = false)
     {
-        // the third number is the view's flags here, which are left at none
-        var desc = new ViewDesc { Format = format, Dimension = isSampled ? 5u : 3 };
+        // the third number is the view's flags here
+        var desc = new ViewDesc { Format = format, Dimension = isSampled ? 5u : 3, First = isDepthRead ? 1u : 0 };
         IntPtr result;
         Check(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, void*, IntPtr*, int>) Method(device, 10))(device, resource, &desc, &result));
+        return result;
+    }
+
+    // one picture of an array of them
+    public static IntPtr CreateDepthView(IntPtr device, IntPtr resource, uint format, uint picture)
+    {
+        var desc = new ViewDesc { Format = format, Dimension = 4, Third = picture, Fourth = 1 };
+        IntPtr result;
+        Check(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, void*, IntPtr*, int>) Method(device, 10))(device, resource, &desc, &result));
+        return result;
+    }
+
+    // an array of cubes, six pictures each
+    public static IntPtr CreateCubesView(IntPtr device, IntPtr resource, uint format, uint cubes)
+    {
+        var desc = new ViewDesc { Format = format, Dimension = 10, Count = 1, Fourth = cubes };
+        IntPtr result;
+        Check(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, void*, IntPtr*, int>) Method(device, 7))(device, resource, &desc, &result));
         return result;
     }
 
@@ -467,6 +492,9 @@ internal static unsafe class D3D11
     // corners that only have a number, for a shader that places them itself
     public static void Draw(IntPtr context, uint count) =>
         ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, void>) Method(context, 13))(context, count, 0);
+
+    public static void Draw(IntPtr context, uint count, uint copies) =>
+        ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, uint, uint, void>) Method(context, 21))(context, count, copies, 0, 0);
 
     public static void DrawIndexed(IntPtr context, uint count, uint first) =>
         ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, int, void>) Method(context, 12))(context, count, first, 0);

@@ -20,15 +20,15 @@ internal sealed class LandShape : IDisposable
     private readonly Block[] _blocks, _stones;
     private IntPtr _points, _corners;
 
-    public LandShape(IntPtr device, TerrainHeights heights, TerrainImage? cover, float pixelsPerTile, Vector2 origin)
+    public LandShape(IntPtr device, LandAround land)
     {
-        Heights = heights;
+        var heights = Heights = land.Heights;
         var (across, down) = ((heights.Columns + BlockSize - 2) / BlockSize, (heights.Rows + BlockSize - 2) / BlockSize);
         var made = new (List<uint> Corners, float Low, float High)[across * down];
         Parallel.For(0, made.Length, i => made[i] = Make(heights, i % across * BlockSize, i / across * BlockSize));
 
         _blocks = new Block[made.Length];
-        var (stonePoints, stones) = LandRim.Make(heights, cover, pixelsPerTile, origin);
+        var (stonePoints, stones) = LandRim.Make(land);
         var ground = made.Sum(x => x.Corners.Count);
         var corners = new uint[ground + stones.Sum(x => x.Length)];
         var first = 0;
@@ -48,6 +48,7 @@ internal sealed class LandShape : IDisposable
 
         // the stones come after the ground, each a block of its own
         var points = TerrainParts.Corners(heights);
+        if (land.HasNeighbours) LeanBorders(points, land);
         var room = points.Length;
         _stones = new Block[stones.Count];
         for (var i = 0; i < stones.Count; i++)
@@ -70,6 +71,30 @@ internal sealed class LandShape : IDisposable
     }
 
     public TerrainHeights Heights { get; }
+
+    // which way the ground faces along the land's border, from what lies on both sides of it
+    private static void LeanBorders(TerrainParts.Vertex[] points, LandAround land)
+    {
+        var heights = land.Heights;
+        var (across, down) = (heights.ColumnSpacing, heights.RowSpacing);
+        for (var row = 0; row < heights.Rows; row++)
+        for (var column = 0; column < heights.Columns; column += row == 0 || row == heights.Rows - 1 ? 1 : heights.Columns - 1)
+        {
+            var (x, z) = (column * across, row * down);
+            var here = land.GroundAt(x, z);
+            if (float.IsNaN(here)) continue;
+
+            var i = (row * heights.Columns) + column;
+            var (west, east) = Sides(At(x - across, z), At(x + across, z));
+            var (north, south) = Sides(At(x, z - down), At(x, z + down));
+            points[i] = points[i] with { Normal = Vector3.Normalize(new Vector3((west - east) / (2 * across), 1, (north - south) / (2 * down))) };
+
+            // where the world ends the slope goes on
+            (float, float) Sides(float before, float after) => (float.IsNaN(before) ? float.IsNaN(after) ? here : (2 * here) - after : before, float.IsNaN(after) ? float.IsNaN(before) ? here : (2 * here) - before : after);
+        }
+
+        float At(float x, float z) => land.GroundAt(x, z);
+    }
 
     /// <summary>Draws the blocks that are in view, neighbours in one go.</summary>
     public void Draw(IntPtr context, bool hasStones, Func<Vector3, Vector3, bool> sees)

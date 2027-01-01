@@ -15,6 +15,9 @@ internal sealed class LandRim
     // the steps between the places looked at
     private const float Cell = 0.125f;
 
+    // how many of them are looked at over the border, so that a cliff crossing it is the same line on both sides
+    private const int Edge = (int) (LandAround.Reach / Cell) - 1;
+
     // ground that rises more than this for every tile is the cliff's face
     private const float Steep = 1.1f;
 
@@ -30,30 +33,28 @@ internal sealed class LandRim
 
     #region Fields
 
-    private readonly TerrainHeights _heights;
-    private readonly TerrainImage? _cover;
+    private readonly LandAround _land;
     private readonly float _tile;
     private readonly int _across, _down;
     private readonly float[] _high, _slope;
-    private readonly Vector2 _origin;
 
     #endregion
 
     #region Structures
 
-    // a spot on the edge: which way is down from it, and how much of a stone belongs there, 0 to 1
-    private readonly record struct Spot(Vector2 At, Vector2 Out, float Amount);
+    // a spot on the edge: which way is down from it, how much of a stone belongs there, 0 to 1, and how soon it's a joint
+    private readonly record struct Spot(Vector2 At, Vector2 Out, float Amount, float Rank);
 
     #endregion
 
-    private LandRim(TerrainHeights heights, TerrainImage? cover, float tile, Vector2 origin)
+    private LandRim(LandAround land)
     {
-        (_heights, _cover, _tile, _origin) = (heights, cover, tile, origin);
-        (_across, _down) = ((int) (heights.Width / tile / Cell) + 1, (int) (heights.Depth / tile / Cell) + 1);
+        (_land, _tile) = (land, land.Tile);
+        (_across, _down) = ((int) (land.Heights.Width / _tile / Cell) + 1 + (Edge * 2), (int) (land.Heights.Depth / _tile / Cell) + 1 + (Edge * 2));
         var sampled = new float[_across * _down];
         Parallel.For(0, _down, y =>
         {
-            for (var x = 0; x < _across; x++) sampled[(y * _across) + x] = HighAt(new Vector2(x, y) * Cell);
+            for (var x = 0; x < _across; x++) sampled[(y * _across) + x] = HighAt(new Vector2(x - Edge, y - Edge) * Cell);
         });
         _high = new float[sampled.Length];
         _slope = new float[sampled.Length];
@@ -74,15 +75,13 @@ internal sealed class LandRim
     }
 
     /// <summary>The stones of a land: their points in map pixels as its own are, and a list of corners for each.</summary>
-    /// <param name="cover">Where the ground is rock already, as in <see cref="RockSurface.Cover"/>: there are none on it.</param>
-    /// <param name="origin">Where the land's corner is in the world, in tiles, for the same stones wherever maps are joined.</param>
-    public static (List<TerrainParts.Vertex> Points, List<uint[]> Stones) Make(TerrainHeights heights, TerrainImage? cover, float tile, Vector2 origin)
+    public static (List<TerrainParts.Vertex> Points, List<uint[]> Stones) Make(LandAround land)
     {
         List<TerrainParts.Vertex> points = [];
         List<uint[]> stones = [];
-        if ((heights.Max - heights.Min) * heights.UnitHeight / tile < 0.3f) return (points, stones);
+        var rim = new LandRim(land);
+        if (rim._high.Max() - rim._high.Min() < 0.3f) return (points, stones);
 
-        var rim = new LandRim(heights, cover, tile, origin);
         foreach (var line in rim.Edges())
         {
             var spots = rim.Looked(line);
@@ -104,17 +103,14 @@ internal sealed class LandRim
 
     private float HighAt(Vector2 at)
     {
-        var high = _heights.GroundAt(Math.Clamp(at.X * _tile, 0, _heights.Width), Math.Clamp(at.Y * _tile, 0, _heights.Depth)) / _tile;
-        return float.IsNaN(high) ? 0 : high;
+        var high = _land.GroundAt(at.X * _tile, at.Y * _tile);
+
+        // past the end of the world it goes on as it is there
+        if (float.IsNaN(high)) high = _land.GroundAt(Math.Clamp(at.X * _tile, 0, _land.Heights.Width), Math.Clamp(at.Y * _tile, 0, _land.Heights.Depth));
+        return float.IsNaN(high) ? 0 : high / _tile;
     }
 
-    private bool IsRock(Vector2 at)
-    {
-        if (_cover is null) return false;
-
-        var (x, y) = (Math.Clamp((int) (at.X * _tile / _heights.Width * _cover.Width), 0, _cover.Width - 1), Math.Clamp((int) (at.Y * _tile / _heights.Depth * _cover.Height), 0, _cover.Height - 1));
-        return _cover.Pixels[((y * _cover.Width) + x) * 4] > 100;
-    }
+    private bool IsRock(Vector2 at) => _land.IsRock(at.X * _tile, at.Y * _tile);
 
     // which way is up, and how much for every tile
     private Vector2 Rise(int x, int y)
@@ -125,7 +121,7 @@ internal sealed class LandRim
 
     private Vector2 RiseAt(Vector2 at)
     {
-        var (x, y) = (Math.Clamp(at.X / Cell, 0, _across - 1.001f), Math.Clamp(at.Y / Cell, 0, _down - 1.001f));
+        var (x, y) = (Math.Clamp((at.X / Cell) + Edge, 0, _across - 1.001f), Math.Clamp((at.Y / Cell) + Edge, 0, _down - 1.001f));
         var (left, top) = ((int) x, (int) y);
         return Vector2.Lerp(Vector2.Lerp(Rise(left, top), Rise(left + 1, top), x - left), Vector2.Lerp(Rise(left, top + 1), Rise(left + 1, top + 1), x - left), y - top);
     }
@@ -183,7 +179,13 @@ internal sealed class LandRim
 
             // one that goes round ends where it started
             if (line.Count > 3 && next[at].Contains(start)) line.Add(line[0]);
-            if (line.Count > 5) lines.Add(line);
+            if (line.Count <= 5) continue;
+
+            // the steep ground is always on the same side, whichever end it was found from
+            var (way, side) = (line[1] - line[0], start % 2 == 1 ? Vector2.UnitY : Vector2.UnitX);
+            if (_slope[start / 2] > Steep) side = -side;
+            if ((way.X * side.Y) - (way.Y * side.X) < 0) line.Reverse();
+            lines.Add(line);
         }
 
         return lines;
@@ -205,14 +207,14 @@ internal sealed class LandRim
             var (i, goesDown) = (side / 2, side % 2 == 1);
             var (here, there) = (_slope[i], _slope[goesDown ? i + _across : i + 1]);
             var part = Math.Clamp((Steep - here) / (there - here), 0, 1);
-            return new Vector2((i % _across) + (goesDown ? 0 : part), (i / _across) + (goesDown ? part : 0)) * Cell;
+            return new Vector2((i % _across) - Edge + (goesDown ? 0 : part), (i / _across) - Edge + (goesDown ? part : 0)) * Cell;
         }
     }
 
-    // the line made smooth, with a spot every so often along it
+    // the line made smooth, with the spots along it. They're where the line crosses the cells' sides, which is the same on
+    // either side of a border
     private Spot[] Looked(List<Vector2> line)
     {
-        const float step = 0.06f;
         Vector2[] smooth = [.. line];
         for (var pass = 0; pass < 6; pass++)
         {
@@ -220,32 +222,24 @@ internal sealed class LandRim
             for (var i = 1; i < smooth.Length - 1; i++) smooth[i] = (before[i - 1] + (before[i] * 2) + before[i + 1]) / 4;
         }
 
-        List<Spot> spots = [];
-        var left = 0f;
-        for (var i = 0; i < smooth.Length - 1; i++)
-        {
-            var (from, way) = (smooth[i], smooth[i + 1] - smooth[i]);
-            var length = way.Length();
-            for (; left < length; left += step) spots.Add(Look(from + (way * (left / length))));
-            left -= length;
-        }
+        Spot[] spots = [.. smooth.Select((x, i) => Look(x, Random(line[i], 0)))];
 
         // neighbours agree on which way is out and how big a stone is
-        var all = spots.ToArray();
+        var all = (Spot[]) spots.Clone();
         for (var i = 0; i < all.Length; i++)
         {
             var (way, amount, count) = (Vector2.Zero, 0f, 0);
-            for (var k = Math.Max(0, i - 5); k <= Math.Min(all.Length - 1, i + 5); k++) (way, amount, count) = (way + spots[k].Out, amount + spots[k].Amount, count + 1);
+            for (var k = Math.Max(0, i - 4); k <= Math.Min(all.Length - 1, i + 4); k++) (way, amount, count) = (way + spots[k].Out, amount + spots[k].Amount, count + 1);
             all[i] = spots[i] with { Out = way.LengthSquared() > 0.0001f ? Vector2.Normalize(way) : spots[i].Out, Amount = amount / count };
         }
 
         return all;
     }
 
-    private Spot Look(Vector2 at)
+    private Spot Look(Vector2 at, float rank)
     {
         var rise = RiseAt(at);
-        if (rise.LengthSquared() < 0.0001f) return new Spot(at, Vector2.Zero, 0);
+        if (rise.LengthSquared() < 0.0001f) return new Spot(at, Vector2.Zero, 0, rank);
 
         var away = -Vector2.Normalize(rise);
 
@@ -255,13 +249,13 @@ internal sealed class LandRim
         var here = HighAt(at);
 
         // the top of the cliff and not its foot, and level ground on it rather than more rock
-        if (RiseAt(at + (away * Cell)).LengthSquared() < RiseAt(at - (away * Cell)).LengthSquared()) return new Spot(at, away, 0);
+        if (RiseAt(at + (away * Cell)).LengthSquared() < RiseAt(at - (away * Cell)).LengthSquared()) return new Spot(at, away, 0, rank);
 
-        if (IsRock(at - (away * 0.55f)) && IsRock(at - (away * 0.8f))) return new Spot(at, away, 0);
+        if (IsRock(at - (away * 0.55f)) && IsRock(at - (away * 0.8f))) return new Spot(at, away, 0, rank);
 
         var (low, back) = (MathF.Min(HighAt(at + (away * 0.6f)), HighAt(at + away)), HighAt(at - (away * 0.9f)) - here);
         var amount = Share(here - low, 0.05f, 0.5f) * (1 - Share(MathF.Abs(back), 0.35f, 0.6f)) * Share(-away.Y, -0.35f, -0.05f);
-        return new Spot(at, away, amount);
+        return new Spot(at, away, amount, rank);
 
         static float Share(float x, float from, float to) => Math.Clamp((x - from) / (to - from), 0, 1);
     }
@@ -273,17 +267,19 @@ internal sealed class LandRim
     // side by side along one edge
     private void Place(ReadOnlySpan<Spot> spots, List<TerrainParts.Vertex> points, List<uint[]> stones)
     {
-        const float step = 0.06f;
-        if (spots.Length * step < 0.3f) return;
+        var along = new float[spots.Length];
+        for (var i = 1; i < along.Length; i++) along[i] = along[i - 1] + Vector2.Distance(spots[i - 1].At, spots[i].At);
+        if (along[^1] < 0.3f) return;
 
         // the joints between them: each place on the ground has its own rank, and those ahead of everything close by are joints
-        var reach = (int) (Apart / step);
         List<int> joints = [0];
-        for (var i = reach; i < spots.Length - reach; i++)
+        for (var i = 1; i < spots.Length - 1; i++)
         {
+            if (along[i] < Apart || along[^1] - along[i] < Apart) continue;
+
             var isFirst = true;
-            var mine = Rank(spots[i].At);
-            for (var k = Math.Max(0, i - reach); k <= Math.Min(spots.Length - 1, i + reach) && isFirst; k++) isFirst = k == i || Rank(spots[k].At) < mine || (Rank(spots[k].At).Equals(mine) && k > i);
+            for (var k = i - 1; k >= 0 && along[i] - along[k] < Apart && isFirst; k--) isFirst = spots[k].Rank < spots[i].Rank;
+            for (var k = i + 1; k < spots.Length && along[k] - along[i] < Apart && isFirst; k++) isFirst = spots[k].Rank < spots[i].Rank;
             if (isFirst) joints.Add(i);
         }
 
@@ -292,14 +288,17 @@ internal sealed class LandRim
         {
             // a very long one is two
             var (from, length) = (joints[i], joints[i + 1] - joints[i]);
-            var parts = Math.Max(1, (int) MathF.Ceiling(length * step / 1.05f));
+            var parts = Math.Max(1, (int) MathF.Ceiling((along[joints[i + 1]] - along[from]) / 1.05f));
             for (var k = 0; k < parts; k++)
             {
                 var (a, b) = (from + (length * k / parts), from + (length * (k + 1) / parts));
-                if ((b - a) * step > 0.15f) Stone(spots[a], spots[(a + b) / 2], spots[b], a == 0 ? Beyond(spots[0]) : b == spots.Length - 1 ? Beyond(spots[^1]) : 0.1f, points, stones);
+                if (along[b] - along[a] > 0.15f && IsOwn(spots[(a + b) / 2].At)) Stone(spots[a], spots[(a + b) / 2], spots[b], a == 0 ? Beyond(spots[0]) : b == spots.Length - 1 ? Beyond(spots[^1]) : 0.1f, points, stones);
             }
         }
     }
+
+    // one on the border belongs to one of the two lands
+    private bool IsOwn(Vector2 at) => at.X >= 0 && at.Y >= 0 && at.X * _tile < _land.Heights.Width && at.Y * _tile < _land.Heights.Depth;
 
     // where the cliff runs out into the ground the last stone goes on over its tip. Where it only turns to the front it stops short, or it'd hang over the face
     private float Beyond(Spot end) => HighAt(end.At) - HighAt(end.At + (end.Out * 0.6f)) < 0.5f ? 0.22f : -0.06f;
@@ -397,12 +396,10 @@ internal sealed class LandRim
         }
     }
 
-    private float Rank(Vector2 at) => Random(at, 0);
-
     // the same number for the same place in the world, whichever map it's on
     private float Random(Vector2 at, int k)
     {
-        at = (at + _origin) / 0.06f;
+        at = (at + _land.Origin) / 0.025f;
         var h = ((uint) (int) MathF.Round(at.X) * 0x9E3779B1u) ^ ((uint) (int) MathF.Round(at.Y) * 0x85EBCA77u) ^ ((uint) k * 0xC2B2AE3Du);
         h = (h ^ (h >> 15)) * 0x2C1B3C6Du;
         h = (h ^ (h >> 12)) * 0x297A2D39u;

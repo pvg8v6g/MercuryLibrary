@@ -852,10 +852,11 @@ public class Water : PictureBox
         }
     }
 
-    // the drops in the air now, in canvas pixels, with how faded they are. Called by the spray while drawing
-    internal List<(Vector2 Position, float Radius, float Alpha)> Drops(double seconds)
+    // the drops in the air now, in canvas pixels, with how faded they are and where on the water they came from, in map
+    // pixels. Called by the spray while drawing
+    internal List<(Vector2 Position, float Radius, float Alpha, Vector2 From)> Drops(double seconds)
     {
-        var drops = new List<(Vector2, float, float)>();
+        var drops = new List<(Vector2, float, float, Vector2)>();
         lock (_lock)
         {
             foreach (var splash in _splashes)
@@ -871,7 +872,7 @@ public class Water : PictureBox
                     var x = splash.X + (drop.Out.X * t);
                     var y = splash.Y + (drop.Out.Y * t * 0.5f) - height;
                     var alpha = Math.Clamp(1.2f - (t / (2 * drop.Up / SplashDrop.Gravity)), 0, 1);
-                    drops.Add((new Vector2(X + (x * ScaleX), Y + (y * ScaleY)), drop.Radius * ScaleX, alpha));
+                    drops.Add((new Vector2(X + (x * ScaleX), Y + (y * ScaleY)), drop.Radius * ScaleX, alpha, new Vector2(splash.X, splash.Y)));
                 }
             }
         }

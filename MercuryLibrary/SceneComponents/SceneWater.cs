@@ -36,6 +36,9 @@ public sealed class SceneWater(Water water)
 
     public bool IsShown { get; set; } = true;
 
+    /// <summary>Whether its bigger splashes throw up drops.</summary>
+    public bool HasSpray { get; set; } = true;
+
     /// <summary>Where the water can be: regions in map pixels from its corner, on a map of this size. Their flow is how fast it looks.</summary>
     public void SetRegions(IEnumerable<WaterRegion> regions, float width, float height)
     {
@@ -76,6 +79,13 @@ public sealed class SceneWater(Water water)
     {
         var (at, wide) = (InWater(x, y), width * PixelsPerTile);
         water.SetContact(key, at.X, at.Y + (wide / 2 * Water.ContactSquash), wide);
+    }
+
+    // what comes down into it at a spot of the world, this many tiles wide
+    internal void Chop(object key, Vector3 at, float width, float strength)
+    {
+        if (strength <= 0) water.RemoveChop(key);
+        else water.SetChop(key, InWater(at.X, at.Y).X, InWater(at.X, at.Y).Y, width * PixelsPerTile, strength);
     }
 
     public void RemoveContact(object key) => water.RemoveContact(key);

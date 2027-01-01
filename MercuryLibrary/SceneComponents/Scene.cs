@@ -1,4 +1,5 @@
 using System.Numerics;
+using MercuryLibrary.ImageComponents;
 
 namespace MercuryLibrary.SceneComponents;
 
@@ -19,9 +20,24 @@ public sealed class Scene
 
     public SceneList<SceneWater> Waters { get; } = new();
 
+    public SceneList<SceneWaterfall> Waterfalls { get; } = new();
+
     public SceneList<SceneModel> Models { get; } = new();
 
     public SceneList<SceneEffect> Effects { get; } = new();
+
+    public SceneList<SceneCard> Cards { get; } = new();
+
+    public SceneList<SceneLight> Lights { get; } = new();
+
+    /// <summary>
+    /// The darkness at night or in a cave, which the <see cref="Lights"/> push back: its Ambient and Glow mean what they do on a
+    /// flat canvas. Effects shine through it. Without one everything is as it is by day, and lights are added to that.
+    /// </summary>
+    public LightMap? Darkness { get; set; }
+
+    /// <summary>Fog over all of it, which gets dark at night and light around lamps. It stays where it is as the camera moves.</summary>
+    public Fog? Fog { get; set; }
 
     /// <summary>The ring of a brush on the land. None without.</summary>
     public SceneBrush? Brush { get; set; }

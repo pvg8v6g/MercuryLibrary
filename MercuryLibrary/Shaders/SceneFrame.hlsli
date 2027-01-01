@@ -21,7 +21,7 @@ float Lit(float3 world, float bias)
     float sum = 0;
     [unroll] for (int y = -1; y <= 1; y++) [unroll] for (int x = -1; x <= 1; x++)
         sum += SunDepth.SampleCmpLevelZero(SunSampler, uv + float2(x, y) * InShade.w, at.z - bias);
-    return sum / 9;
+    return lerp(1, sum / 9, ToSun.w);
 }
 
 // a colour with its hue moved, and its saturation and brightness multiplied
