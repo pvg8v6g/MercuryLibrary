@@ -9,7 +9,7 @@ update loops within a modern Windows application using MVVM patterns.
 
 ### Version
 
-Current version: `10.3.0`
+Current version: `10.4.0`
 
 From 10.0.0 on, the version number starts with the .NET version the library is made for:
 
@@ -20,6 +20,7 @@ From 10.0.0 on, the version number starts with the .NET version the library is m
 The version before 10.0.0 was 1.0.46. Nothing was left out in between, only the numbering changed.
 
 ### Features
+ - **3D models and motions (v10.4.0)**: `ModelFile` and `MotionFile` read and write `.model` and `.motion`, the library's own files for 3D characters, props and how they move. A motion finds the bones by name, so one motion fits every skeleton with the same names.
  - **3D that opens where you were (v10.3.0)**: give a `TerrainView` a `Start` and it first looks at that spot, as near as you say, instead of at the whole of the land.
  - **Walking behind the art of several maps (v10.2.0)**: put in a `SceneDepth` for each map shown side by side, and pictures hide behind the art of whichever one they're standing on, or reaching over to.
  - **Water recolours what's under it, and it dries back (v10.1.0)**: a `WaterStyle` has a `Bed`, a `WaterBed` with a `Hue` and how strongly it takes over, `Saturation`, `Contrast` and `Brightness`. Sand, dirt and rock can all look like they belong under the same sea without painting a floor for it. The pictures never change: what the water leaves keeps its underwater colours while it's wet and gets its own back as it dries, from the top down. Water runs off props sooner than ground dries.
@@ -79,6 +80,9 @@ The version before 10.0.0 was 1.0.46. Nothing was left out in between, only the 
 
 ### Changes
 
+- 10.4.0
+  - `MercuryLibrary.SceneComponents` is new. `ModelFile` is a 3D model: its `Points`, `Corners`, `Parts` with their pictures, and `Bones`. `MotionFile` is one motion, 30 pictures a second. Both have `Load`, `Read`, `Save` and `Write`, and refuse a file that's damaged, of another kind or newer than the library with an `InvalidDataException` that says why.
+  - `MotionFile.Fit(bones)` puts a motion on another skeleton with the same bone names, also when its bones are longer or turned differently at rest.
 - 10.3.0
   - `TerrainView.Start`: a `TerrainStart` with `X` and `Y` in map pixels and `Size`, about how many map pixels there are from the top of the view to the bottom. It counts when `Heights` of another size are set, so set it first. None (the default) looks at the whole of the land, as `ResetCamera()` still does.
 - 10.2.1
@@ -786,6 +790,26 @@ void OnBrush(TerrainBrushPoint point)
     if (point.OnLand && IsPainting) RaiseLand(point.X, point.Y);   // then set new Heights
     if (point.Action is TerrainBrushAction.Released) EndStroke();
 }
+```
+
+#### 3D Models and Motions
+
+Lengths are in tiles. X is east, Y is north and Z is up; a model faces south (-Y) and stands at height 0.
+
+```csharp
+// a prop: one part, no bones. Pictures are counted from the model's folder
+var part = new ModelPart("barrel", 0, corners.Length) { Colours = "barrel.png", Bumps = "barrel_normal.png" };
+new ModelFile(points, corners, [part]).Save(@"Graphics\Models\barrel\barrel.model");
+
+// a character: every bone comes after the one it hangs on, and is counted from it
+ModelBone[] bones = [new("Hips", -1, hipsAtRest), new("Spine", 0, spineAtRest)];
+var model = new ModelFile(points, corners, [part], bones);
+
+// a motion: for every picture, the place of every bone. Length is how many tiles a round of walking goes
+new MotionFile("walk", isLoop: true, length: 1.95f, bones, frames).Save(@"Graphics\Motions\walk.motion");
+
+// on someone else
+var walk = MotionFile.Load(@"Graphics\Motions\walk.motion").Fit(model.Bones);
 ```
 
 ### Dependencies
