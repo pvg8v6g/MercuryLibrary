@@ -1,0 +1,46 @@
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using MercuryLibrary.TerrainComponents;
+
+namespace MercuryLibrary.SceneComponents;
+
+/// <summary>A <see cref="ModelFile"/> with its pictures, ready for a <see cref="Scene"/>. Everyone who looks the same shares one.</summary>
+public sealed class LoadedModel
+{
+    private readonly Matrix4x4[] _unbind;
+    private readonly ConditionalWeakTable<MotionFile, MotionFile> _fitted = new();
+
+    /// <param name="file">The model.</param>
+    /// <param name="pictures">Its parts' pictures, by the names the parts call them. One that's missing leaves the part plain.</param>
+    public LoadedModel(ModelFile file, IReadOnlyDictionary<string, TerrainImage> pictures)
+    {
+        File = file;
+        Pictures = pictures;
+        _unbind = [.. SceneFile.Chain(file.Bones, i => file.Bones[i].Rest).Select(x => Matrix4x4.Invert(x, out var back) ? back : throw new InvalidDataException("A bone is squashed flat at rest."))];
+        Middle = (file.Low + file.High) / 2;
+        Reach = Vector3.Distance(file.Low, file.High) / 2;
+    }
+
+    public ModelFile File { get; }
+
+    public IReadOnlyDictionary<string, TerrainImage> Pictures { get; }
+
+    // the ball it fits in at rest
+    internal Vector3 Middle { get; }
+
+    internal float Reach { get; }
+
+    internal IReadOnlyList<Matrix4x4> Unbind => _unbind;
+
+    /// <summary>Reads a .model file and its pictures without holding up whoever asks.</summary>
+    public static async Task<LoadedModel> LoadAsync(string path)
+    {
+        var file = await Task.Run(() => ModelFile.Load(path)).ConfigureAwait(false);
+        var names = file.Parts.SelectMany(x => new[] { x.Colours, x.Bumps }).Where(x => x.Length > 0).Distinct().ToArray();
+        var pictures = await Task.WhenAll(names.Select(x => TerrainImage.LoadAsync(file.PathOf(x)!))).ConfigureAwait(false);
+        return new LoadedModel(file, names.Zip(pictures).Where(x => x.Second is not null).ToDictionary(x => x.First, x => x.Second!));
+    }
+
+    // a motion on this skeleton, worked out once
+    internal MotionFile Fitted(MotionFile motion) => _fitted.GetValue(motion, x => x.Fit(File.Bones));
+}

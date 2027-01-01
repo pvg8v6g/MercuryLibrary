@@ -1,0 +1,29 @@
+using System.Numerics;
+
+namespace MercuryLibrary.SceneComponents;
+
+/// <summary>
+/// A 3D scene: land, models and effects that stand in one world and hide each other as they should. Lengths are in tiles,
+/// X is east, Y is north and Z is up. A <see cref="ScenePicture"/> shows it among a canvas' other sprites.
+/// </summary>
+public sealed class Scene
+{
+    public SceneCamera Camera { get; set; } = new(Vector3.Zero, 11.8125f);
+
+    public SceneSun Sun { get; set; } = SceneSun.Usual;
+
+    /// <summary>What's seen where there's nothing, 0 to 1 each.</summary>
+    public Vector4 Sky { get; set; } = new(0, 0, 0, 1);
+
+    public SceneList<SceneLand> Lands { get; } = new();
+
+    public SceneList<SceneModel> Models { get; } = new();
+
+    public SceneList<SceneEffect> Effects { get; } = new();
+
+    /// <summary>How wide the dark lines around models are, in tiles. 0 leaves them out.</summary>
+    public float LineWidth { get; set; } = 0.0087f;
+
+    /// <summary>How much the models' bump pictures show, 0 to 1.</summary>
+    public float Bumpiness { get; set; } = 0.6f;
+}

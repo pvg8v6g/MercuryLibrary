@@ -1,6 +1,8 @@
+using System.Numerics;
 using System.Runtime.InteropServices;
 using MercuryLibrary.Direct3D;
 using MercuryLibrary.ImageComponents;
+using MercuryLibrary.SceneComponents;
 using Microsoft.Graphics.Canvas;
 
 namespace MercuryLibrary.Effekseer;
@@ -111,6 +113,55 @@ internal sealed class EffekseerRenderer : IDisposable
             {
                 Marshal.Release(texture);
             }
+        }
+    }
+
+    /// <summary>
+    /// Draws effects standing in a 3D scene, hidden by what's nearer in its depth, starting, stopping and loading them as
+    /// they ask. Target and depth are views of the same size, and the picture is the scene so far for those that bend it.
+    /// </summary>
+    public void DrawScene(CanvasDevice device, SceneEffect[] effects, SceneCamera camera, float aspect, IntPtr target, IntPtr depth, IntPtr picture, int width, int height)
+    {
+        foreach (var effect in effects) _drawn.Add(effect.Effect);
+        if (!EnsureContext(device))
+        {
+            foreach (var effect in effects) effect.Effect._error = "Effekseer could not start on this graphics device.";
+            return;
+        }
+
+        using (device.Lock())
+        {
+            if (EffekseerNative.BeginScene(_context, target, depth, picture, width, height) == 0) return;
+
+            foreach (var effect in effects)
+            {
+                var sprite = effect.Effect;
+                var state = Sync(sprite);
+                var size = effect.Size * sprite.Scale;
+                if (state.Handle < 0 || size <= 0) continue;
+
+                // it plays at its own size in the middle of its own world, and the camera is brought to it instead. That way
+                // everything in it grows alike, also what Effekseer leaves out of an effect's scale
+                EffekseerNative.SetPlace(_context, state.Handle, [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]);
+                var view = effect.InWorld(camera) * camera.View;
+                view.Translation /= size;
+                var lens = camera.Lens(aspect);
+
+                // nearer only in depth, so it stays where it is on the picture
+                lens.M43 += effect.Nearer * lens.M33;
+                lens = Matrix4x4.CreateScale(size) * lens;
+                if (sprite.Mirror)
+                {
+                    var mirror = Matrix4x4.CreateScale(-1, 1, 1);
+                    (view, lens) = (mirror * view * mirror, mirror * lens);
+                }
+
+                var hidden = Hidden(sprite, sprite._partCount);
+                EffekseerNative.DrawScene(_context, state.Handle, MemoryMarshal.Cast<Matrix4x4, float>([view]), MemoryMarshal.Cast<Matrix4x4, float>([lens]),
+                    effect.IsOnTop ? 1 : 0, sprite.ScreenParts == EffekseerScreenParts.Hidden ? 0 : 1, hidden, hidden.Length);
+            }
+
+            EffekseerNative.End(_context);
         }
     }
 

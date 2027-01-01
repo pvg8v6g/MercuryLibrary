@@ -555,6 +555,140 @@ EFK_API void efk_draw(void* ctx, int handle, float x, float y, int mirror, float
 	ShowAllParts(parts);
 }
 
+// starts drawing into a 3D scene: target and depth are views (ID3D11RenderTargetView*, ID3D11DepthStencilView*) of the
+// same size that may be multisampled. Effects are hidden by what stands nearer in depth. picture is the scene so far as
+// an ID3D11Texture2D* that isn't multisampled, and becomes the background distortion effects bend; null for none
+EFK_API int efk_begin_scene(void* ctx, void* target, void* depth, void* picture, int width, int height)
+{
+	auto c = static_cast<Context*>(ctx);
+	if (!c || !target || width <= 0 || height <= 0) return 0;
+
+	c->targetView = static_cast<ID3D11RenderTargetView*>(target);
+	c->targetView->AddRef();
+	c->targetWidth = width;
+	c->targetHeight = height;
+	c->context->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, c->savedTargets, &c->savedDepth);
+	c->savedViewportCount = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
+	c->context->RSGetViewports(&c->savedViewportCount, c->savedViewports);
+
+	if (picture)
+	{
+		auto texture = static_cast<ID3D11Texture2D*>(picture);
+		D3D11_TEXTURE2D_DESC desc{};
+		texture->GetDesc(&desc);
+		if (desc.Format == DXGI_FORMAT_B8G8R8A8_TYPELESS) desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+		if (EnsureBackground(c, desc))
+		{
+			c->context->CopyResource(c->background, texture);
+			static_cast<EffekseerRenderer::Renderer*>(c->renderer.Get())->SetBackground(c->backgroundRef);
+		}
+	}
+
+	c->context->OMSetRenderTargets(1, &c->targetView, static_cast<ID3D11DepthStencilView*>(depth));
+	D3D11_VIEWPORT vp{};
+	vp.Width = (float)width;
+	vp.Height = (float)height;
+	vp.MaxDepth = 1.0f;
+	c->context->RSSetViewports(1, &vp);
+	return 1;
+}
+
+// where the effect is among its own axes (x right, y up, z toward who looks at it): 12 numbers, three axes and a place.
+// What an effect has already left behind stays where it was. Takes the place of efk_set_transform
+EFK_API void efk_set_place(void* ctx, int handle, const float* place)
+{
+	auto c = static_cast<Context*>(ctx);
+	if (!c || !place) return;
+	Effekseer::Matrix43 matrix;
+	for (int row = 0; row < 4; row++)
+		for (int column = 0; column < 3; column++) matrix.Value[row][column] = place[row * 3 + column];
+	c->manager->SetMatrix(handle, matrix);
+}
+
+// draws one effect between efk_begin_scene and efk_end. view takes the effect's axes to the camera's, which looks along
+// -z, without scaling; projection does the rest. Both are 16 numbers, for points written as rows. isOnTop draws it over
+// everything, whatever stands nearer. hidden is as in efk_draw. showScreenParts draws the screen-wide parts across the
+// whole picture, over the scene and under the rest of the effect; otherwise they're left out
+static void DrawWith(Context* c, int handle, const Effekseer::Matrix44& camera, const Effekseer::Matrix44& lens)
+{
+	c->renderer->SetTime(c->time);
+	c->renderer->SetProjectionMatrix(lens);
+	c->renderer->SetCameraMatrix(camera);
+	c->renderer->BeginRendering();
+	Effekseer::Manager::DrawParameter dp;
+	dp.ZNear = 0.0f;
+	dp.ZFar = 1.0f;
+	dp.ViewProjectionMatrix = c->renderer->GetCameraProjectionMatrix();
+	c->manager->DrawHandle(handle, dp);
+	c->renderer->EndRendering();
+}
+
+EFK_API void efk_draw_scene(void* ctx, int handle, const float* view, const float* projection, int isOnTop, int showScreenParts,
+							const int* hidden, int hiddenCount)
+{
+	auto c = static_cast<Context*>(ctx);
+	if (!c || !c->targetView || !view || !projection || !c->manager->Exists(handle)) return;
+
+	Effekseer::Matrix44 camera, lens;
+	for (int i = 0; i < 16; i++)
+	{
+		camera.Values[i / 4][i % 4] = view[i];
+		lens.Values[i / 4][i % 4] = projection[i];
+	}
+
+	auto effect = c->manager->GetEffect(handle);
+	auto found = effect != nullptr ? c->parts.find(effect.Get()) : c->parts.end();
+	auto hasParts = found != c->parts.end();
+	if (hasParts)
+	{
+		auto& parts = found->second;
+		std::vector<bool> hide(parts.all.size(), false);
+		for (int i = 0; hidden && i < hiddenCount; i++)
+		{
+			if (hidden[i] >= 0 && hidden[i] < (int)hide.size()) hide[hidden[i]] = true;
+		}
+
+		if (showScreenParts && parts.hasScreen)
+		{
+			// straight on and without depth, with the smallest of them spanning the picture's diagonal and a margin
+			auto diagonal = std::sqrt((float)c->targetWidth * c->targetWidth + (float)c->targetHeight * c->targetHeight);
+			auto units = parts.smallestScreen / 1.25f / diagonal;
+			Effekseer::Matrix44 straight, all;
+			straight.Indentity();
+			straight.Values[3][2] = -500.0f;
+			all.Indentity();
+			all.Values[0][0] = 2.0f / (units * c->targetWidth);
+			all.Values[1][1] = 2.0f / (units * c->targetHeight);
+			all.Values[2][2] = -0.001f;
+			ID3D11DepthStencilView* kept = nullptr;
+			c->context->OMGetRenderTargets(0, nullptr, &kept);
+			c->context->OMSetRenderTargets(1, &c->targetView, nullptr);
+			ShowParts(parts, hide, true, false);
+			DrawWith(c, handle, straight, all);
+			c->context->OMSetRenderTargets(1, &c->targetView, kept);
+			Release(kept);
+		}
+
+		ShowParts(parts, hide, false, true);
+	}
+
+	ID3D11DepthStencilView* depth = nullptr;
+	if (isOnTop)
+	{
+		c->context->OMGetRenderTargets(0, nullptr, &depth);
+		c->context->OMSetRenderTargets(1, &c->targetView, nullptr);
+	}
+
+	DrawWith(c, handle, camera, lens);
+
+	if (isOnTop)
+	{
+		c->context->OMSetRenderTargets(1, &c->targetView, depth);
+		Release(depth);
+	}
+	if (hasParts) ShowAllParts(found->second);
+}
+
 // finishes drawing and puts the caller's render targets and viewports back
 EFK_API void efk_end(void* ctx)
 {

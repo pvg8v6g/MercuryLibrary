@@ -12,13 +12,20 @@ internal static unsafe class D3D11
 {
     #region Constants
 
+    public const uint FormatFloat4 = 2;
     public const uint FormatFloat3 = 6;
     public const uint FormatFloat2 = 16;
+    public const uint FormatDepth32Stencil8 = 20;
     public const uint FormatRgba8 = 28;
     public const uint FormatRgba8Screen = 29;
+    public const uint FormatBytes4 = 30;
+    public const uint FormatAny32 = 39;
     public const uint FormatDepth32 = 40;
+    public const uint FormatFloat1 = 41;
     public const uint FormatIndex32 = 42;
     public const uint FormatBgra8 = 87;
+    public const uint FormatBgra8Any = 90;
+    public const uint FormatBgra8Screen = 91;
 
     public const uint UsageDefault = 0;
     public const uint UsageImmutable = 1;
@@ -35,6 +42,23 @@ internal static unsafe class D3D11
     public const uint AddressWrap = 1;
     public const uint AddressClamp = 3;
 
+    public const uint CullNone = 1;
+    public const uint CullFront = 2;
+    public const uint CullBack = 3;
+
+    public const uint CompareLess = 2;
+    public const uint CompareLessEqual = 4;
+    public const uint CompareGreater = 5;
+    public const uint CompareNotEqual = 6;
+    public const uint CompareAlways = 8;
+
+    public const uint BlendOne = 2;
+    public const uint BlendSourceAlpha = 5;
+    public const uint BlendInverseSourceAlpha = 6;
+
+    private const uint FilterLinear = 0x15;
+    private const uint FilterPoint = 0;
+    private const uint FilterCompareLinear = 0x94;
     private const uint SdkVersion = 7;
     private const uint FilterAnisotropic = 0x55;
     private const uint TopologyTriangles = 4;
@@ -94,9 +118,143 @@ internal static unsafe class D3D11
         public float X, Y, Width, Height, MinDepth, MaxDepth;
     }
 
+    /// <summary>One thing a vertex shader is given for every point, or for every copy of what's drawn.</summary>
+    public readonly record struct Element(string Semantic, uint Format, uint Offset, bool IsPerCopy = false);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ViewDesc
+    {
+        public uint Format, Dimension, First, Count, Third, Fourth;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct StencilSide
+    {
+        public uint Fail, DepthFail, Pass, Compare;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct DepthStencilDesc
+    {
+        public int DepthOn;
+        public uint DepthWrite, DepthCompare;
+        public int StencilOn;
+        public byte ReadMask, WriteMask;
+        public StencilSide Front, Back;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct BlendDesc
+    {
+        public int AlphaToCoverage, Independent, On;
+        public uint From, To, Operation, FromAlpha, ToAlpha, AlphaOperation;
+        public byte WriteMask;
+        private fixed byte _others[3 + (7 * 32)];
+    }
+
     #endregion
 
     #region Device
+
+    public static IntPtr CreateLayout(IntPtr device, byte[] vertexShader, params ReadOnlySpan<Element> elements)
+    {
+        var descs = stackalloc InputElement[elements.Length];
+        var names = new IntPtr[elements.Length];
+        try
+        {
+            for (var i = 0; i < elements.Length; i++)
+            {
+                var (semantic, format, offset, isPerCopy) = elements[i];
+                names[i] = Marshal.StringToHGlobalAnsi(semantic);
+                descs[i] = new InputElement { Semantic = (byte*) names[i], Format = format, Slot = isPerCopy ? 1u : 0, Offset = offset, SlotClass = isPerCopy ? 1u : 0, StepRate = isPerCopy ? 1u : 0 };
+            }
+
+            fixed (byte* code = vertexShader)
+            {
+                IntPtr result;
+                Check(((delegate* unmanaged[Stdcall]<IntPtr, InputElement*, uint, void*, nuint, IntPtr*, int>) Method(device, 11))(
+                    device, descs, (uint) elements.Length, code, (nuint) vertexShader.Length, &result));
+                return result;
+            }
+        }
+        finally
+        {
+            foreach (var name in names) Marshal.FreeHGlobal(name);
+        }
+    }
+
+    // a view that reads a typeless texture as some format
+    public static IntPtr CreateShaderResourceView(IntPtr device, IntPtr resource, uint format)
+    {
+        var desc = new ViewDesc { Format = format, Dimension = 4, Count = 1 };
+        IntPtr result;
+        Check(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, void*, IntPtr*, int>) Method(device, 7))(device, resource, &desc, &result));
+        return result;
+    }
+
+    public static IntPtr CreateRenderTargetView(IntPtr device, IntPtr resource, uint format, bool isSampled)
+    {
+        var desc = new ViewDesc { Format = format, Dimension = isSampled ? 6u : 4 };
+        IntPtr result;
+        Check(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, void*, IntPtr*, int>) Method(device, 9))(device, resource, &desc, &result));
+        return result;
+    }
+
+    public static IntPtr CreateDepthView(IntPtr device, IntPtr resource, uint format)
+    {
+        // the third number is the view's flags here, which are left at none
+        var desc = new ViewDesc { Format = format, Dimension = 3 };
+        IntPtr result;
+        Check(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, void*, IntPtr*, int>) Method(device, 10))(device, resource, &desc, &result));
+        return result;
+    }
+
+    // solid triangles, counterclockwise ones seen from the front
+    public static IntPtr CreateRasterizer(IntPtr device, uint cull)
+    {
+        var desc = new RasterizerDesc { FillMode = 3, CullMode = cull, FrontCounterClockwise = 1, DepthClip = 1, Multisample = 1 };
+        IntPtr result;
+        Check(((delegate* unmanaged[Stdcall]<IntPtr, RasterizerDesc*, IntPtr*, int>) Method(device, 22))(device, &desc, &result));
+        return result;
+    }
+
+    // what's drawn puts its mark (see SetDepthState) in the stencil wherever it shows, and only shows where the one there compares
+    public static IntPtr CreateDepthState(IntPtr device, bool isWritten, uint depth, uint mark)
+    {
+        var side = new StencilSide { Fail = 1, DepthFail = 1, Pass = 3, Compare = mark };
+        var desc = new DepthStencilDesc { DepthOn = 1, DepthWrite = isWritten ? 1u : 0, DepthCompare = depth, StencilOn = 1, ReadMask = 255, WriteMask = 255, Front = side, Back = side };
+        IntPtr result;
+        Check(((delegate* unmanaged[Stdcall]<IntPtr, DepthStencilDesc*, IntPtr*, int>) Method(device, 21))(device, &desc, &result));
+        return result;
+    }
+
+    public static IntPtr CreateBlend(IntPtr device, uint from, uint to)
+    {
+        var desc = new BlendDesc { On = 1, From = from, To = to, Operation = 1, FromAlpha = BlendOne, ToAlpha = BlendInverseSourceAlpha, AlphaOperation = 1, WriteMask = 15 };
+        IntPtr result;
+        Check(((delegate* unmanaged[Stdcall]<IntPtr, BlendDesc*, IntPtr*, int>) Method(device, 20))(device, &desc, &result));
+        return result;
+    }
+
+    // smooth, or with its pixels as they are
+    public static IntPtr CreateSampler(IntPtr device, uint address, bool isSmooth) => CreateSampler(device, address, isSmooth ? FilterLinear : FilterPoint, 1);
+
+    // tells how much of a spot is nearer than what's in a depth picture
+    public static IntPtr CreateShadowSampler(IntPtr device) => CreateSampler(device, AddressClamp, FilterCompareLinear, CompareLessEqual);
+
+    private static IntPtr CreateSampler(IntPtr device, uint address, uint filter, uint comparison)
+    {
+        var desc = new SamplerDesc { Filter = filter, AddressU = address, AddressV = address, AddressW = address, MaxAnisotropy = 1, Comparison = comparison, MaxLod = float.MaxValue };
+        IntPtr result;
+        Check(((delegate* unmanaged[Stdcall]<IntPtr, SamplerDesc*, IntPtr*, int>) Method(device, 23))(device, &desc, &result));
+        return result;
+    }
+
+    public static bool CanSmooth(IntPtr device, uint format, uint samples)
+    {
+        uint levels;
+        return ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, uint*, int>) Method(device, 30))(device, format, samples, &levels) == 0 && levels > 0;
+    }
 
     public static IntPtr CreateBuffer<T>(IntPtr device, ReadOnlySpan<T> data, uint bind, uint usage) where T : unmanaged
     {
@@ -211,6 +369,77 @@ internal static unsafe class D3D11
     #endregion
 
     #region Context
+
+    public static void SetLayout(IntPtr context, IntPtr layout) =>
+        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, void>) Method(context, 17))(context, layout);
+
+    // no pixel shader writes depth only
+    public static void SetShaders(IntPtr context, IntPtr vertexShader, IntPtr pixelShader)
+    {
+        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, void*, uint, void>) Method(context, 11))(context, vertexShader, null, 0);
+        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, void*, uint, void>) Method(context, 9))(context, pixelShader, null, 0);
+    }
+
+    // for both the vertex and the pixel shader
+    public static void SetConstants(IntPtr context, uint slot, IntPtr buffer)
+    {
+        ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, IntPtr*, void>) Method(context, 7))(context, slot, 1, &buffer);
+        ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, IntPtr*, void>) Method(context, 16))(context, slot, 1, &buffer);
+    }
+
+    public static void SetPicture(IntPtr context, uint slot, IntPtr view) =>
+        ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, IntPtr*, void>) Method(context, 8))(context, slot, 1, &view);
+
+    public static void SetSampler(IntPtr context, uint slot, IntPtr sampler) =>
+        ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, IntPtr*, void>) Method(context, 10))(context, slot, 1, &sampler);
+
+    public static void SetPoints(IntPtr context, uint slot, IntPtr points, uint stride)
+    {
+        uint offset = 0;
+        ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, IntPtr*, uint*, uint*, void>) Method(context, 18))(context, slot, 1, &points, &stride, &offset);
+    }
+
+    public static void SetCorners(IntPtr context, IntPtr corners)
+    {
+        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, uint, void>) Method(context, 19))(context, corners, FormatIndex32, 0);
+        ((delegate* unmanaged[Stdcall]<IntPtr, uint, void>) Method(context, 24))(context, TopologyTriangles);
+    }
+
+    public static void SetRasterizer(IntPtr context, IntPtr rasterizer) =>
+        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, void>) Method(context, 43))(context, rasterizer);
+
+    public static void SetDepthState(IntPtr context, IntPtr state, uint mark) =>
+        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, void>) Method(context, 36))(context, state, mark);
+
+    // none draws as it is
+    public static void SetBlend(IntPtr context, IntPtr blend) =>
+        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, float*, uint, void>) Method(context, 35))(context, blend, null, uint.MaxValue);
+
+    // no target draws depth only
+    public static void SetTarget(IntPtr context, IntPtr target, IntPtr depth, uint width, uint height)
+    {
+        ((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, IntPtr, void>) Method(context, 33))(context, target == IntPtr.Zero ? 0u : 1, &target, depth);
+        var viewport = new Viewport { Width = width, Height = height, MaxDepth = 1 };
+        ((delegate* unmanaged[Stdcall]<IntPtr, uint, Viewport*, void>) Method(context, 44))(context, 1, &viewport);
+    }
+
+    public static void ClearColor(IntPtr context, IntPtr target, Vector4 color) =>
+        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, Vector4*, void>) Method(context, 50))(context, target, &color);
+
+    // the marks as well
+    public static void ClearDepth(IntPtr context, IntPtr depth) =>
+        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, float, byte, void>) Method(context, 53))(context, depth, 3, 1.0f, 0);
+
+    public static void DrawCopies(IntPtr context, uint count, uint first, uint copies, uint firstCopy = 0) =>
+        ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, uint, int, uint, void>) Method(context, 20))(context, count, copies, first, 0, firstCopy);
+
+    public static void DrawIndexed(IntPtr context, uint count, uint first) =>
+        ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, int, void>) Method(context, 12))(context, count, first, 0);
+
+    public static void Copy(IntPtr context, IntPtr to, IntPtr from) =>
+        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, void>) Method(context, 47))(context, to, from);
+
+    public static void ClearState(IntPtr context) => ((delegate* unmanaged[Stdcall]<IntPtr, void>) Method(context, 110))(context);
 
     // puts one set of state in place of another and hands back the one that was there. Release what's returned
     public static IntPtr SwapState(IntPtr context1, IntPtr state)

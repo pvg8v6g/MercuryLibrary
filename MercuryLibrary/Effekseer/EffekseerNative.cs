@@ -75,6 +75,15 @@ internal static partial class EffekseerNative
     public static partial void Draw(IntPtr context, int handle, float x, float y, int mirror, float referenceHeight,
         int screenParts, float scale, int[]? hidden, int hiddenCount);
 
+    [LibraryImport(Dll, EntryPoint = "efk_begin_scene")]
+    public static partial int BeginScene(IntPtr context, IntPtr target, IntPtr depth, IntPtr picture, int width, int height);
+
+    [LibraryImport(Dll, EntryPoint = "efk_set_place")]
+    public static partial void SetPlace(IntPtr context, int handle, ReadOnlySpan<float> place);
+
+    [LibraryImport(Dll, EntryPoint = "efk_draw_scene")]
+    public static partial void DrawScene(IntPtr context, int handle, ReadOnlySpan<float> view, ReadOnlySpan<float> projection, int isOnTop, int showScreenParts, int[]? hidden, int hiddenCount);
+
     [LibraryImport(Dll, EntryPoint = "efk_end")]
     public static partial void End(IntPtr context);
 }

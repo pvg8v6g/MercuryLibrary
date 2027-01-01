@@ -8,6 +8,7 @@ using MercuryLibrary.Attributes;
 using MercuryLibrary.Effekseer;
 using MercuryLibrary.Extensions;
 using MercuryLibrary.ImageComponents;
+using MercuryLibrary.SceneComponents;
 using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.Effects;
 using Microsoft.Graphics.Canvas.UI.Xaml;
@@ -234,6 +235,10 @@ public sealed partial class GameCanvasView
 
     // plays the EffekseerEffect sprites; made the first time one is drawn
     private readonly EffekseerRenderer _effekseer = new();
+
+    // draws each ScenePicture's scene, with the frame it was last seen in
+    private readonly Dictionary<ScenePicture, (SceneRenderer Renderer, long Seen)> _scenes = [];
+    private long _sceneFrame;
     private readonly object _lock = new();
     private double _actualFps;
     private ObservableCollection<PictureBox>? _cachedSprites;
@@ -358,6 +363,17 @@ public sealed partial class GameCanvasView
 
                 break;
             }
+        }
+    }
+
+    // scenes that left the sprites a while ago. Not at once: sprites being rebuilt are gone for a moment
+    private void ReleaseScenes()
+    {
+        _sceneFrame++;
+        foreach (var (picture, (renderer, seen)) in _scenes.Where(x => _sceneFrame - x.Value.Seen > 300).ToArray())
+        {
+            renderer.Dispose();
+            _scenes.Remove(picture);
         }
     }
 
@@ -525,6 +541,15 @@ public sealed partial class GameCanvasView
                                 continue;
                             }
 
+                            // a 3D scene covers everything before it
+                            if (sprite is ScenePicture scenePicture)
+                            {
+                                var renderer = _scenes.TryGetValue(scenePicture, out var known) ? known.Renderer : new SceneRenderer();
+                                _scenes[scenePicture] = (renderer, _sceneFrame);
+                                renderer.Draw(sender.Device, accumulator, scenePicture.Scene, seconds);
+                                continue;
+                            }
+
                             // an Effekseer effect draws onto the scene with Direct3D
                             if (sprite is EffekseerEffect effekseerEffect)
                             {
@@ -618,6 +643,7 @@ public sealed partial class GameCanvasView
                         }
 
                         _effekseer.EndFrame(sender.Device);
+                        ReleaseScenes();
                         groundRows?.Dispose();
                         props?.Dispose();
                     }

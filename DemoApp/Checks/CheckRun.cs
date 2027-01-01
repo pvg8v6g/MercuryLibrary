@@ -22,6 +22,18 @@ internal static class CheckRun
                 case ["--files", var assets, _]:
                     await File.WriteAllLinesAsync(report, await Task.Run(() => FileChecks.Run(assets).ToList()));
                     break;
+                // the converted files and the test program's Assets: Tavren from the views its --near draws, and the proof scene
+                case ["--scene", var game, var assets, var effect, _]:
+                    await File.WriteAllLinesAsync(report, await SceneShots.RunAsync(game, assets, effect, to));
+                    break;
+                case ["--walks", var game, var assets, _]:
+                    await SceneShots.WalksAsync(game, assets, to);
+                    await File.WriteAllTextAsync(report, "Done.");
+                    break;
+                case ["--props", var game, var assets, _]:
+                    await SceneShots.PropsAsync(game, assets, to);
+                    await File.WriteAllTextAsync(report, "Done.");
+                    break;
                 default:
                     await File.WriteAllTextAsync(report, $"Nothing known by {string.Join(' ', args)}.");
                     break;

@@ -20,6 +20,7 @@ From 10.0.0 on, the version number starts with the .NET version the library is m
 The version before 10.0.0 was 1.0.46. Nothing was left out in between, only the numbering changed.
 
 ### Features
+ - **3D scenes (v10.4.0)**: a `Scene` has land, models and Effekseer effects standing in one world, where everything hides what's behind it. Models are drawn in three flat tones with a dark line around them, move by blended motions, cast sun shadows, and show as a light outline while something stands in front of them. A `ScenePicture` puts it among a canvas' other sprites, so everything 2D still lies over it. It draws on the device Win2D already uses and needs no other package.
  - **3D models and motions (v10.4.0)**: `ModelFile` and `MotionFile` read and write `.model` and `.motion`, the library's own files for 3D characters, props and how they move. A motion finds the bones by name, so one motion fits every skeleton with the same names.
  - **3D that opens where you were (v10.3.0)**: give a `TerrainView` a `Start` and it first looks at that spot, as near as you say, instead of at the whole of the land.
  - **Walking behind the art of several maps (v10.2.0)**: put in a `SceneDepth` for each map shown side by side, and pictures hide behind the art of whichever one they're standing on, or reaching over to.
@@ -81,6 +82,8 @@ The version before 10.0.0 was 1.0.46. Nothing was left out in between, only the 
 ### Changes
 
 - 10.4.0
+  - `Scene` with a `SceneCamera`, a `SceneSun`, and lists of `SceneLand`, `SceneModel` and `SceneEffect`. `ScenePicture` shows one in a `GameCanvasView`; `SceneRenderer` draws one into a `CanvasRenderTarget` of yours. `LoadedModel.LoadAsync` reads a model with its pictures.
+  - `EffekseerBridge.dll` can draw effects with a 3D camera and a shared depth. Effects on a flat canvas draw as before.
   - `MercuryLibrary.SceneComponents` is new. `ModelFile` is a 3D model: its `Points`, `Corners`, `Parts` with their pictures, and `Bones`. `MotionFile` is one motion, 30 pictures a second. Both have `Load`, `Read`, `Save` and `Write`, and refuse a file that's damaged, of another kind or newer than the library with an `InvalidDataException` that says why.
   - `MotionFile.Fit(bones)` puts a motion on another skeleton with the same bone names, also when its bones are longer or turned differently at rest.
 - 10.3.0
@@ -810,6 +813,32 @@ new MotionFile("walk", isLoop: true, length: 1.95f, bones, frames).Save(@"Graphi
 
 // on someone else
 var walk = MotionFile.Load(@"Graphics\Motions\walk.motion").Fit(model.Bones);
+```
+
+#### 3D Scenes
+
+```csharp
+var tavern = await LoadedModel.LoadAsync(@"Graphics\Models\tavern\tavern.model");
+var hero = await LoadedModel.LoadAsync(@"Graphics\Models\hero\hero.model");
+
+// 11 tiles from top to bottom, looking 30 degrees down
+var scene = new Scene { Camera = new SceneCamera(new Vector3(0, 0, 0.7f), 11) };
+scene.Lands.Add(new SceneLand { Heights = heights, Ground = ground, Rock = rock });   // as a TerrainView has them
+scene.Models.Add(new SceneModel(tavern) { At = new Vector3(3, 2, 0) });
+
+// half way from standing into a walk. IsSeenThrough: an outline shows where he is behind the tavern
+var body = new SceneModel(hero) { IsSeenThrough = true, Turn = SceneModel.Facing(new Vector2(1, 0)) };
+body.Motions = [new MotionLayer(stand, seconds / stand.Seconds), new MotionLayer(walk, steps, 0.5f)];
+scene.Models.Add(body);
+
+var flames = new EffekseerEffect { EffectPath = "Graphics/flames.efkefc", Scale = 0.4f };
+scene.Effects.Add(new SceneEffect(flames) { At = new Vector3(1, 0, 0.05f) });
+flames.Play();
+
+Sprites.Add(new ScenePicture(scene));   // and the sprites after it lie over it
+
+// where something is on the picture, for a name over a head
+var spot = scene.Camera.ToPicture(body.PlaceOf("Head")!.Value.Translation, width, height);
 ```
 
 ### Dependencies

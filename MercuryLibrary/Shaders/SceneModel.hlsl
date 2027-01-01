@@ -1,0 +1,130 @@
+// The models of a 3D scene: characters held by their bones (Body) and many copies of one prop (Prop). Three flat tones,
+// a dark line around them, and a light one around whoever is hidden behind something.
+#include "SceneFrame.hlsli"
+
+cbuffer Body : register(b2) { row_major float4x4 Bones[256]; };
+
+cbuffer Part : register(b3)
+{
+    float4 PartColour;
+    float HoleAt;       // less of the picture than this is a hole, below 0 for none
+};
+
+Texture2D Colours : register(t0);
+Texture2D Bumps : register(t1);
+SamplerState Smooth : register(s0);
+
+struct ModelPoint { float3 At : POSITION; float3 Normal : NORMAL; float4 Tangent : TANGENT; float2 Uv : TEXCOORD; };
+struct BodyPoint { ModelPoint Model; float4 Weights : WEIGHTS; uint4 Bone : BONES; };
+
+// where a copy stands and its size, its turn as a quaternion, and what it's coloured with
+struct PropPoint { ModelPoint Model; float4 Place : PLACE; float4 Turn : TURN; float4 Tint : TINT; };
+struct Seen { float4 Place : SV_Position; float3 World : WORLD; float3 Normal : NORMAL; float4 Tangent : TANGENT; float2 Uv : TEXCOORD; float4 Tint : TINT; };
+
+Seen Posed(BodyPoint p)
+{
+    float4x4 m = Bones[p.Bone.x] * p.Weights.x + Bones[p.Bone.y] * p.Weights.y + Bones[p.Bone.z] * p.Weights.z + Bones[p.Bone.w] * p.Weights.w;
+    Seen o;
+    o.World = mul(float4(p.Model.At, 1), m).xyz;
+    o.Normal = normalize(mul(p.Model.Normal, (float3x3) m));
+    o.Tangent = float4(normalize(mul(p.Model.Tangent.xyz, (float3x3) m)), p.Model.Tangent.w);
+    o.Uv = p.Model.Uv;
+    o.Tint = 1;
+    o.Place = mul(float4(o.World, 1), View);
+    return o;
+}
+
+float3 Turned(float3 v, float4 q) { return v + 2 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+
+Seen Placed(PropPoint p)
+{
+    Seen o;
+    o.World = Turned(p.Model.At, p.Turn) * p.Place.w + p.Place.xyz;
+    o.Normal = Turned(p.Model.Normal, p.Turn);
+    o.Tangent = float4(Turned(p.Model.Tangent.xyz, p.Turn), p.Model.Tangent.w);
+    o.Uv = p.Model.Uv;
+    o.Tint = p.Tint;
+    o.Place = mul(float4(o.World, 1), View);
+    return o;
+}
+
+// which way a surface faces on the screen
+float2 Outward(float3 normal)
+{
+    float2 way = mul(float4(normal, 0), View).xy * Screen.xy;
+    return way / max(length(way), 0.0001);
+}
+
+// the same model a little fatter and inside out, which leaves a line around everything that stands out. It's a little
+// behind, so it only shows where something ends and not as specks on the cloth
+Seen Lined(Seen o)
+{
+    o.Place = mul(float4(o.World - ToEye.xyz * 0.012, 1), View);
+    o.Place.xy += Outward(o.Normal) * Screen.z * 2 / Screen.xy * o.Place.w;
+    return o;
+}
+
+struct SunSeen { float4 Place : SV_Position; float2 Uv : TEXCOORD; };
+SunSeen FromSun(Seen seen) { SunSeen o; o.Place = mul(float4(seen.World, 1), SunView); o.Uv = seen.Uv; return o; }
+
+Seen BodyVertex(BodyPoint p) { return Posed(p); }
+Seen BodyLineVertex(BodyPoint p) { return Lined(Posed(p)); }
+SunSeen BodySunVertex(BodyPoint p) { return FromSun(Posed(p)); }
+Seen PropVertex(PropPoint p) { return Placed(p); }
+Seen PropLineVertex(PropPoint p) { return Lined(Placed(p)); }
+SunSeen PropSunVertex(PropPoint p) { return FromSun(Placed(p)); }
+
+// someone behind a tree, a house or a cliff: only the parts that are at least this far behind it, so that grass and
+// floorboards at their feet don't count
+float Closer(float3 world) { float4 at = mul(float4(world + ToEye.xyz * 0.3, 1), View); return at.z / at.w; }
+float4 BodyHiddenVertex(BodyPoint p) : SV_Position
+{
+    Seen seen = Posed(p);
+    seen.Place.z = Closer(seen.World) * seen.Place.w;
+    return seen.Place;
+}
+
+// the line around those, wider than the usual one and there even when that's off
+float4 HiddenLine(BodyPoint p, float wide)
+{
+    Seen o = Posed(p);
+    o.Place.z = Closer(o.World) * o.Place.w;
+    o.Place.xy += Outward(o.Normal) * max(Screen.z * 1.4, 2) * wide * 2 / Screen.xy * o.Place.w;
+    return o.Place;
+}
+
+float4 BodyHiddenLineVertex(BodyPoint p) : SV_Position { return HiddenLine(p, 1); }
+float4 HiddenLinePixel() : SV_Target { return float4(1, 0.93, 0.74, 0.5); }
+
+// and a dark one around that, for white walls
+float4 BodyHiddenEdgeVertex(BodyPoint p) : SV_Position { return HiddenLine(p, 1.8); }
+float4 HiddenEdgePixel() : SV_Target { return float4(0.02, 0.02, 0.03, 0.5); }
+
+float3 Own(Seen i)
+{
+    float4 colour = Colours.Sample(Smooth, i.Uv);
+    clip(colour.a - HoleAt);
+    return colour.rgb * PartColour.rgb * i.Tint.rgb;
+}
+
+float4 ModelPixel(Seen i, bool isFront : SV_IsFrontFace) : SV_Target
+{
+    float3 colour = Own(i);
+    float3 bump = Bumps.Sample(Smooth, i.Uv).xyz * 2 - 1;
+    float3 face = normalize(i.Normal) * (isFront ? 1 : -1);
+    float3 t = normalize(i.Tangent.xyz), b = cross(face, t) * i.Tangent.w;
+    float3 n = normalize(t * bump.x * Screen.w + b * bump.y * Screen.w + face * max(bump.z, 0.2));
+
+    // three flat tones: shadow, its own colour, and a little brighter
+    float light = saturate(dot(n, ToSun.xyz)) * 0.955 * smoothstep(0.35, 0.65, Lit(i.World + face * 0.015, 0.0006));
+    float soft = max(fwidth(light), 0.012);
+    float3 shaded = Hsv(colour, -0.017, 1.38, 0.62), bright = Hsv(colour, 0.004, 0.95, 1.12);
+    float3 o = lerp(shaded, colour, smoothstep(0.18 - soft, 0.18 + soft, light));
+    return float4(lerp(o, bright, smoothstep(0.62 - soft, 0.62 + soft, light)), 1);
+}
+
+// a darker shade of what it goes around
+float4 LinePixel(Seen i) : SV_Target { return float4(Hsv(Own(i), -0.02, 1.3, 0.16), 1); }
+
+// only for what has holes: anything else writes its depth without a pixel shader
+void ModelSunPixel(SunSeen i) { clip(Colours.Sample(Smooth, i.Uv).a - HoleAt); }

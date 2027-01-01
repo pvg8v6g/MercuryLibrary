@@ -17,4 +17,16 @@ cd /d "%~dp0"
 %FXC% /nologo /T ps_4_0 /O3 /E main /D D2D_FULL_SHADER /D D2D_ENTRY=main /I %INC% /Fo ShadowOcclusion.bin ShadowOcclusion.hlsl || exit /b 1
 %FXC% /nologo /T vs_4_0 /O3 /E vertex /Fo TerrainVertex.bin Terrain.hlsl || exit /b 1
 %FXC% /nologo /T ps_4_0 /O3 /E pixel /Fo TerrainPixel.bin Terrain.hlsl || exit /b 1
+
+rem the 3D scene: one file each for the models and the land, built once for every shader in it
+for %%S in (BodyVertex BodySunVertex BodyLineVertex BodyHiddenVertex BodyHiddenLineVertex BodyHiddenEdgeVertex PropVertex PropSunVertex PropLineVertex) do (
+    %FXC% /nologo /T vs_5_0 /O3 /E %%S /Fo Scene%%S.bin SceneModel.hlsl || exit /b 1
+)
+for %%S in (ModelPixel ModelSunPixel LinePixel HiddenLinePixel HiddenEdgePixel) do (
+    %FXC% /nologo /T ps_5_0 /O3 /E %%S /Fo Scene%%S.bin SceneModel.hlsl || exit /b 1
+)
+for %%S in (LandVertex LandSunVertex) do (
+    %FXC% /nologo /T vs_5_0 /O3 /E %%S /Fo Scene%%S.bin SceneLand.hlsl || exit /b 1
+)
+%FXC% /nologo /T ps_5_0 /O3 /E LandPixel /Fo SceneLandPixel.bin SceneLand.hlsl || exit /b 1
 echo Shaders built.
