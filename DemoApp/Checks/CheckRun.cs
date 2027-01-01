@@ -3,7 +3,7 @@ namespace DemoApp.Checks;
 /// <summary>What the app does when it's started with a job instead of a window. Everything it finds goes into files.</summary>
 internal static class CheckRun
 {
-    public static bool IsAsked => Environment.GetCommandLineArgs().Length > 1;
+    public static bool IsAsked => Environment.GetCommandLineArgs() is [_, var first, ..] && first != "--tab";
 
     public static async Task RunAsync()
     {
@@ -57,6 +57,10 @@ internal static class CheckRun
                 // lamps and night, the sun, fog, smoke and waterfalls
                 case ["--lights", var game, var assets, _]:
                     await File.WriteAllLinesAsync(report, await LightShots.RunAsync(game, assets, to));
+                    break;
+                // a whole world with everything in it: how quick it is and what it needs
+                case ["--world", var game, var assets, var lands, _]:
+                    await File.WriteAllLinesAsync(report, await WorldShots.RunAsync(game, assets, lands, to));
                     break;
                 // what an editor shows over land, what's under its pointer, and how quick land is while it's painted
                 case ["--editor", var game, var assets, var lands, _]:

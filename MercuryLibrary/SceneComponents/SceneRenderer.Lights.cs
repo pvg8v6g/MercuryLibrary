@@ -12,9 +12,10 @@ public sealed partial class SceneRenderer
 
     private const int MostLights = 64;
 
-    // the ones nearest to the middle of the view cast shadows, each all around itself on the six sides of a cube
+    // the ones that light the most of the view cast everybody's shadows, each all around itself on the six sides of a cube.
+    // The next ones know only what stands still, walls above all, so they're hardly ever drawn again and stop there too
     private const int MostCasting = 8;
-    private const uint CubeSize = 512;
+    private const int MostStill = 24;
 
     // the mark of pixels that hold more than one thing
     private const uint Edge = 8;
@@ -29,55 +30,127 @@ public sealed partial class SceneRenderer
     [StructLayout(LayoutKind.Sequential)]
     private record struct LightShown(Vector4 At, Vector4 Colour, Vector4 Cone, Vector4 More);
 
-    // a light that casts shadows in this frame, and what stands around it. Its cube is only drawn again when that changed
-    private sealed record Casting(SceneLight Light, int Slot, Vector3 At, float Reach, SceneLand[] Lands, SceneModel[] Bodies, SceneModel[] Props, bool IsNew)
+    // one side of what a light sees around it that has to be drawn in this frame, and who's in it
+    private sealed record LightSide(SceneLight Light, IntPtr Target, uint Size, Matrix4x4 View, Sight Sight, SceneLand[] Lands, SceneModel[] Bodies, SceneModel[] Props);
+
+    // room for what lights see around them
+    private sealed class LightCubes(uint size)
     {
-        public float Near => MathF.Min(0.3f, Reach / 4);
+        private IntPtr _all, _seen;
+
+        public IntPtr Seen => _seen;
+
+        public IntPtr[] Sides { get; private set; } = [];
+
+        public uint Size => size;
+
+        // whether there's new room, with nothing in it yet
+        public bool MakeRoom(IntPtr device, int count)
+        {
+            if (count * 6 <= Sides.Length) return false;
+
+            Release();
+            var room = BitOperations.RoundUpToPowerOf2((uint) count);
+            _all = D3D11.CreateTexture(device, new D3D11.TextureDesc
+            {
+                Width = size, Height = size, MipLevels = 1, ArraySize = room * 6, SampleCount = 1, Format = D3D11.FormatAny16, BindFlags = D3D11.BindDepth | D3D11.BindShaderResource, Misc = D3D11.MiscCube
+            });
+            _seen = D3D11.CreateCubesView(device, _all, D3D11.FormatDepth16Seen, room);
+            Sides = [.. Enumerable.Range(0, (int) room * 6).Select(x => D3D11.CreateDepthView(device, _all, D3D11.FormatDepth16, (uint) x))];
+            return true;
+        }
+
+        public void Release()
+        {
+            foreach (var side in Sides)
+            {
+                var one = side;
+                D3D11.Release(ref one);
+            }
+
+            Sides = [];
+            D3D11.Release(ref _seen);
+            D3D11.Release(ref _all);
+        }
     }
 
     #endregion
 
     #region Fields
 
-    private readonly Dictionary<SceneLight, (int Slot, int Around)> _casting = [];
-    private IntPtr _cubes, _cubesSeen;
-    private IntPtr[] _cubeSides = [];
+    private readonly Dictionary<SceneLight, (int Slot, int Around, bool IsStill, bool[] HadBody)> _casting = [];
+    private readonly LightCubes _cubes = new(512), _stillCubes = new(256);
+    private bool _isLit;
     private IntPtr _lightNumbers, _edgePixel, _lightPixel, _lightSamplePixel, _depthRead, _always, _notMarked, _lightBlend;
 
     #endregion
 
     #region Shadows
 
-    // the lights to be seen, those in the middle first
-    private static List<SceneLight> LightsIn(Scene scene, double seconds, Sight eye) =>
-    [
-        .. scene.Lights.Now.Where(x => x.IsShown && x.Light.BrightnessAt(seconds) * x.Light.Opacity > 0 && eye.Sees(x.At, x.Reach))
-            .OrderBy(x => Vector3.Distance(x.At, scene.Camera.Middle) - x.Reach).Take(MostLights)
-    ];
-
-    private List<Casting> CastingOf(List<SceneLight> lights, SceneLand[] lands, List<SceneModel> bodies, List<SceneModel> props)
+    // the lights to be seen, those that light the most of the picture first
+    private List<SceneLight> LightsIn(Scene scene, double seconds, Sight eye, float aspect)
     {
-        SceneLight[] chosen = [.. lights.Where(x => x.Light.CastsShadows).Take(MostCasting)];
-        foreach (var gone in _casting.Keys.Except(chosen).ToArray()) _casting.Remove(gone);
-        if (chosen.Length * 6 > _cubeSides.Length) MakeCubes((int) BitOperations.RoundUpToPowerOf2((uint) chosen.Length));
-        var all = new List<Casting>();
-        foreach (var light in chosen)
+        var (camera, tall) = (scene.Camera, scene.Camera.Tall / 2);
+        return [.. scene.Lights.Now.Where(x => x.IsShown && x.Light.BrightnessAt(seconds) * x.Light.Opacity > 0 && eye.Sees(x.At, x.Reach)).OrderByDescending(Share).Take(MostLights)];
+
+        float Share(SceneLight light)
         {
-            var (at, reach) = (light.At, light.Reach);
+            var away = light.At - camera.Middle;
+            var seen = Seen(Vector3.Dot(away, camera.Right), tall * aspect) * Seen(Vector3.Dot(away, camera.Up), tall) * light.Light.Intensity * light.Light.Opacity;
+
+            // one that has its shadows already keeps them rather than taking turns with another
+            return _casting.TryGetValue(light, out var cast) && !cast.IsStill ? seen * 1.25f : seen;
+
+            float Seen(float at, float side) => MathF.Max(MathF.Min(at + light.Reach, side) - MathF.Max(at - light.Reach, -side), 0.01f);
+        }
+    }
+
+    private List<LightSide> CastingOf(List<SceneLight> lights, SceneLand[] lands, List<SceneModel> bodies, List<SceneModel> props)
+    {
+        SceneLight[] chosen = [.. lights.Where(x => x.Light.CastsShadows).Take(MostCasting + MostStill)];
+        foreach (var (light, cast) in _casting.ToArray())
+            if (Array.IndexOf(chosen, light) is var place && (place < 0 || cast.IsStill != place >= MostCasting)) _casting.Remove(light);
+        if (chosen.Length == 0) return [];
+
+        if (_cubes.MakeRoom(_device, Math.Min(chosen.Length, MostCasting))) Forget(false);
+        if (chosen.Length > MostCasting && _stillCubes.MakeRoom(_device, chosen.Length - MostCasting)) Forget(true);
+
+        // most of a big world is nowhere near any of them
+        var middle = chosen[0].At;
+        var far = chosen.Max(x => Vector3.Distance(x.At, middle) + x.Reach);
+        bodies = [.. bodies.Where(IsAround)];
+        props = [.. props.Where(IsAround)];
+        var all = new List<LightSide>();
+        foreach (var (light, number) in chosen.Select((x, i) => (x, i)))
+        {
+            var (at, reach, isStill) = (light.At, light.Reach, number >= MostCasting);
             SceneLand[] near = [.. lands.Where(x => IsNear(x.Box))];
-            SceneModel[] moving = [.. bodies.Where(Casts)], standing = [.. props.Where(Casts)];
+            SceneModel[] moving = isStill ? [] : [.. bodies.Where(Casts)], standing = [.. props.Where(Casts)];
             var hash = new HashCode();
             hash.Add(at);
             hash.Add(reach);
             foreach (var land in near) hash.Add(RuntimeHelpers.GetHashCode(PartsOf(land).Shape(land, lands, true)));
             foreach (var land in near) hash.Add((land.At, land.HasStones));
             foreach (var model in standing) hash.Add((model.At, model.Turn, model.Size, RuntimeHelpers.GetHashCode(model.Model), RuntimeHelpers.GetHashCode(model.HiddenParts)));
-            if (moving.Length > 0) hash.Add(_frame);
             var around = hash.ToHashCode();
             var isNew = !_casting.TryGetValue(light, out var before) || before.Around != around;
-            var slot = _casting.ContainsKey(light) ? before.Slot : Enumerable.Range(0, MostCasting).First(x => _casting.Values.All(c => c.Slot != x));
-            _casting[light] = (slot, around);
-            all.Add(new Casting(light, slot, at, reach, near, moving, standing, isNew));
+            var slot = _casting.ContainsKey(light) ? before.Slot : Enumerable.Range(0, isStill ? MostStill : MostCasting).First(x => _casting.Values.All(c => c.Slot != x || c.IsStill != isStill));
+            var hadBody = isNew ? new bool[6] : before.HadBody;
+            _casting[light] = (slot, around, isStill, hadBody);
+            var closest = MathF.Min(0.3f, reach / 4);
+            var cubes = isStill ? _stillCubes : _cubes;
+            for (var side = 0; side < 6; side++)
+            {
+                var view = Side(at, side, closest, reach);
+                var sight = new Sight(view);
+
+                // a side nobody is in, and nobody was, still shows what it did
+                SceneModel[] inside = [.. moving.Where(x => Sees(sight, x))];
+                var isSame = !isNew && inside.Length == 0 && !hadBody[side];
+                hadBody[side] = inside.Length > 0;
+                if (!isSame) all.Add(new LightSide(light, cubes.Sides[(slot * 6) + side], cubes.Size, view, sight, [.. near.Where(x => sight.Sees(x, 0))], inside, [.. standing.Where(x => Sees(sight, x))]));
+            }
+
             continue;
 
             bool IsNear((Vector3 Low, Vector3 High) box) => Vector3.DistanceSquared(Vector3.Clamp(at, box.Low, box.High), at) < reach * reach;
@@ -87,31 +160,32 @@ public sealed partial class SceneRenderer
         }
 
         return all;
+
+        bool IsAround(SceneModel x) => Vector3.Distance(x.At, middle) < far + (x.Model.Reach * x.Size * 2) + x.Model.Middle.Length() * x.Size;
+
+        void Forget(bool isStill)
+        {
+            foreach (var light in _casting.Where(x => x.Value.IsStill == isStill).Select(x => x.Key).ToArray()) _casting.Remove(light);
+        }
     }
 
-    private void DrawLightShadows(List<Casting> casting, List<Group> groups, SceneLand[] lands, Frame frame)
+    private void DrawLightShadows(List<LightSide> sides, List<Group> groups, SceneLand[] lands, Frame frame)
     {
-        if (!casting.Any(x => x.IsNew)) return;
+        if (sides.Count == 0) return;
 
-        D3D11.SetPicture(_context, 1, IntPtr.Zero);
-        for (var i = 0; i < casting.Count; i++)
+        D3D11.SetPicture(_context, 2, IntPtr.Zero);
+        D3D11.SetPicture(_context, 3, IntPtr.Zero);
+        for (var i = 0; i < sides.Count; i++)
         {
-            var light = casting[i];
-            if (!light.IsNew) continue;
-
-            for (var side = 0; side < 6; side++)
-            {
-                var view = Side(light.At, side, light.Near, light.Reach);
-                var sight = new Sight(view);
-                D3D11.Update<Frame>(_context, _frameNumbers, [frame with { Sun = view }]);
-                D3D11.SetTarget(_context, IntPtr.Zero, _cubeSides[(light.Slot * 6) + side], CubeSize, CubeSize);
-                D3D11.ClearDepth(_context, _cubeSides[(light.Slot * 6) + side]);
-                D3D11.SetDepthState(_context, _deep, Solid);
-                DrawLands([.. light.Lands.Where(x => sight.Sees(x, 0))], lands, true, sight, null);
-                D3D11.SetRasterizer(_context, _both);
-                foreach (var body in light.Bodies.Where(x => Sees(sight, x))) DrawBody(body, _bodySun, IntPtr.Zero, true);
-                foreach (var group in groups) DrawProps(group, _propSun, IntPtr.Zero, true, group.ForLights[i].First, group.ForLights[i].Count);
-            }
+            var side = sides[i];
+            D3D11.Update<Frame>(_context, _frameNumbers, [frame with { Sun = side.View }]);
+            D3D11.SetTarget(_context, IntPtr.Zero, side.Target, side.Size, side.Size);
+            D3D11.ClearDepth(_context, side.Target);
+            D3D11.SetDepthState(_context, _deep, Solid);
+            DrawLands(side.Lands, lands, true, side.Sight, null);
+            D3D11.SetRasterizer(_context, _both);
+            foreach (var body in side.Bodies) DrawBody(body, _bodySun, IntPtr.Zero, true);
+            foreach (var group in groups) DrawProps(group, _propSun, IntPtr.Zero, true, group.ForLights[i].First, group.ForLights[i].Count);
         }
 
         D3D11.Update<Frame>(_context, _frameNumbers, [frame]);
@@ -137,31 +211,6 @@ public sealed partial class SceneRenderer
             -Vector3.Dot(right, at), -Vector3.Dot(up, at), (-Vector3.Dot(to, at) - near) * deep, -Vector3.Dot(to, at));
     }
 
-    private void MakeCubes(int count)
-    {
-        ReleaseCubes();
-        _cubes = D3D11.CreateTexture(_device, new D3D11.TextureDesc
-        {
-            Width = CubeSize, Height = CubeSize, MipLevels = 1, ArraySize = (uint) count * 6, SampleCount = 1, Format = D3D11.FormatAny16, BindFlags = D3D11.BindDepth | D3D11.BindShaderResource, Misc = D3D11.MiscCube
-        });
-        _cubesSeen = D3D11.CreateCubesView(_device, _cubes, D3D11.FormatDepth16Seen, (uint) count);
-        _cubeSides = [.. Enumerable.Range(0, count * 6).Select(x => D3D11.CreateDepthView(_device, _cubes, D3D11.FormatDepth16, (uint) x))];
-    }
-
-    private void ReleaseCubes()
-    {
-        foreach (var side in _cubeSides)
-        {
-            var one = side;
-            D3D11.Release(ref one);
-        }
-
-        _cubeSides = [];
-        _casting.Clear();
-        D3D11.Release(ref _cubesSeen);
-        D3D11.Release(ref _cubes);
-    }
-
     #endregion
 
     #region Light
@@ -170,13 +219,14 @@ public sealed partial class SceneRenderer
     private void DrawLights(Scene scene, List<SceneLight> lights, SceneCamera camera, Matrix4x4 view, double seconds)
     {
         var darkness = scene.Darkness;
-        if (darkness is null && lights.Count == 0) return;
+        _isLit = darkness is not null || lights.Count > 0;
+        if (!_isLit) return;
 
         Matrix4x4.Invert(view, out var back);
         var ambient = darkness is null ? Vector3.One : new Vector3(darkness.Ambient.R, darkness.Ambient.G, darkness.Ambient.B) / 255;
         Span<byte> numbers = stackalloc byte[Unsafe.SizeOf<LightNumbers>() + (Unsafe.SizeOf<LightShown>() * MostLights)];
         numbers.Clear();
-        MemoryMarshal.Write(numbers, new LightNumbers(back, new Vector4(camera.ToEye, 0), new Vector4(ambient, lights.Count), new Vector4(_width, _height, darkness?.Glow ?? 1, CubeSize)));
+        MemoryMarshal.Write(numbers, new LightNumbers(back, new Vector4(camera.ToEye, 0), new Vector4(ambient, lights.Count), new Vector4(_width, _height, darkness?.Glow ?? 1, 0)));
         var all = MemoryMarshal.Cast<byte, LightShown>(numbers[Unsafe.SizeOf<LightNumbers>()..]);
         for (var i = 0; i < lights.Count; i++)
         {
@@ -186,18 +236,21 @@ public sealed partial class SceneRenderer
             var width = light.ConeWidth >= 360 ? -2 : MathF.Cos(Math.Clamp(light.ConeWidth, 1, 359) * MathF.PI / 360);
             all[i] = new LightShown(new Vector4(at, reach), new Vector4(light.Color.R * bright, light.Color.G * bright, light.Color.B * bright, Math.Clamp(light.Softness, 0, 1)),
                 new Vector4(MathF.Cos(way), -MathF.Sin(way), width, Math.Clamp(light.Facing, 0, 1)),
-                new Vector4(MathF.Max(light.FacingWrap, 0), _casting.TryGetValue(lights[i], out var cast) ? cast.Slot : -1, MathF.Min(0.3f, reach / 4), reach));
+                new Vector4(MathF.Max(light.FacingWrap, 0), _casting.TryGetValue(lights[i], out var cast) ? cast.Slot + (cast.IsStill ? MostCasting : 0) : -1, MathF.Min(0.3f, reach / 4), reach));
         }
 
         D3D11.Update<byte>(_context, _lightNumbers, numbers);
         D3D11.SetTarget(_context, _plainView, _depthRead, _width, _height);
         D3D11.SetLayout(_context, IntPtr.Zero);
         D3D11.SetRasterizer(_context, _both);
-        D3D11.SetConstants(_context, 1, _lightNumbers);
+        D3D11.SetConstants(_context, 2, _lightNumbers);
         D3D11.SetPicture(_context, 0, _depthSeen);
-        D3D11.SetPicture(_context, 1, _cubesSeen);
+        D3D11.SetPicture(_context, 2, _cubes.Seen);
+        D3D11.SetPicture(_context, 3, _stillCubes.Seen);
 
-        // where a pixel holds more than one thing each of its samples gets its own light
+        // where a pixel holds more than one thing each of its samples gets its own light. Finding them mustn't touch the
+        // picture: a shader that gives no colour may still leave black
+        D3D11.SetBlend(_context, _noColor);
         D3D11.SetDepthState(_context, _always, Edge);
         D3D11.SetShaders(_context, _coverVertex, _edgePixel);
         D3D11.Draw(_context, 3);
@@ -210,8 +263,8 @@ public sealed partial class SceneRenderer
         D3D11.Draw(_context, 3);
         D3D11.SetBlend(_context, IntPtr.Zero);
         D3D11.SetPicture(_context, 0, IntPtr.Zero);
-        D3D11.SetPicture(_context, 1, IntPtr.Zero);
-        D3D11.SetConstants(_context, 1, _frameNumbers);
+        D3D11.SetPicture(_context, 2, IntPtr.Zero);
+        D3D11.SetPicture(_context, 3, IntPtr.Zero);
     }
 
     private void MakeLights()
@@ -225,7 +278,9 @@ public sealed partial class SceneRenderer
 
     private void ReleaseLights()
     {
-        ReleaseCubes();
+        _cubes.Release();
+        _stillCubes.Release();
+        _casting.Clear();
         D3D11.Release(ref _lightBlend);
         D3D11.Release(ref _notMarked);
         D3D11.Release(ref _always);

@@ -1063,7 +1063,7 @@ public sealed partial class GameCanvasView
 
     // opacity scales the sprite's own opacity (a light's glow is drawn at a share of it). heldWater is the sprite's held
     // water image, drawn at the clock's seconds
-    private static void DrawSprite(CanvasDrawingSession session, ICanvasResourceCreator sender, CanvasBitmap bitmap,
+    internal static void DrawSprite(CanvasDrawingSession session, ICanvasResourceCreator sender, CanvasBitmap bitmap,
         PictureBox sprite, CanvasBitmap? mask, float opacity = 1.0f, CanvasBitmap? heldWater = null, double seconds = 0.0,
         ICanvasImage? groundRows = null)
     {

@@ -57,9 +57,42 @@ internal static class LightShots
         scene.Fog = new Fog { Density = 0.5f };
         scene.Cards.Add(new SceneCard(new Smoke { Looping = true, Age = 3, PuffSize = 40, Radius = 10, Rise = 110, Drift = 30, Color = Color.FromArgb(255, 150, 150, 155) }, new Rect(-90, -220, 200, 260)) { At = fire.At });
         await Save("fog_smoke");
-        (scene.Fog, scene.Darkness) = (null, null);
+        scene.Camera = new SceneCamera(new Vector3(-0.8f, -1.6f, 0.9f), 5);
+        scene.Fog = null;
+        await Save("smoke_near");
+        scene.Darkness = null;
+        scene.Lights.Clear();
+        await Save("smoke_day");
+        scene.Darkness = new LightMap { Ambient = Night, Glow = 0.2f };
+
+        // a street with more lamps than get everybody's shadows, and one inside the house
+        scene.Camera = new SceneCamera(new Vector3(0, 0, 0.7f), 11.8125f);
+        scene.Cards.Clear();
+        var inside = new SceneLight(new PointLight { Radius = 110 }) { At = new Vector3(4.5f, 4.5f, 1.2f) };
+        scene.Lights.Set([.. Enumerable.Range(0, 12).Select(i => new SceneLight(new PointLight { Radius = 170, Intensity = 0.7f }) { At = new Vector3((i % 6 * 3.2f) - 8, -4.5f - (i / 6 * 1.5f), 1) }), inside]);
+        await Save("street");
+        scene.Lights.Set([inside]);
+        await Save("inside_only");
+        scene.Darkness = null;
         scene.Lights.Clear();
         scene.Cards.Clear();
+
+        // soft shadows under the feet, one in the air and one on the steps, a balloon over a head and one picture of an animation
+        scene.Sun = evening;
+        scene.Camera = new SceneCamera(new Vector3(-0.8f, -1.6f, 0.9f), 6);
+        var jumping = new SceneModel(kinds["tavren"]) { Motions = [new MotionLayer(stand, 0)], At = new Vector3(-3.4f, -1.4f, 0.8f), Contact = 0.45f };
+        var onSteps = new SceneModel(kinds["tavren"]) { Motions = [new MotionLayer(stand, 0)], At = new Vector3(0.9f, -0.35f, 0.25f), Contact = 0.45f };
+        scene.Models.AddRange([jumping, onSteps]);
+        body.Contact = other.Contact = 0.45f;
+        scene.Cards.Add(new SceneCard(new PictureBox { ImagePath = Path.Combine(game, "balloon.png"), Viewport = new Rect(0, 0, 48, 48) }, new Rect(-24, -48, 48, 48)) { At = body.At + new Vector3(0, 0, 1.9f), IsLit = false });
+        scene.Cards.Add(new SceneCard(new PictureBox { ImagePath = Path.Combine(game, "strike.png"), Viewport = new Rect(384, 0, 192, 192), Rotate = 20 }, new Rect(-96, -96, 192, 192)) { At = other.At + new Vector3(0, 0, 0.7f), IsLit = false, Nearer = 0.5f, Softness = 0 });
+        await Save("contacts");
+        await Task.Delay(700);
+        await Save("contacts");
+        scene.Models.Remove(jumping);
+        scene.Models.Remove(onSteps);
+        scene.Cards.Clear();
+        scene.Camera = new SceneCamera(new Vector3(0, 0, 0.7f), 11.8125f);
 
         // the sun's way from where it rises to where it sets, as the game has it
         foreach (var part in new[] { 0.1f, 0.35f, 0.65f, 0.9f })
@@ -72,6 +105,7 @@ internal static class LightShots
         foreach (var (name, turn) in new[] { ("front", 0f), ("side", 0.8f) })
         {
             var (falls, pool, place) = Falls(grass, rock, turn);
+            if (turn == 0) report.Add(string.Join("  ", Enumerable.Range(-6, 20).Select(i => $"{i / 10f:0.0}: {pool.SurfaceAt(0, i / 10f)?.ToString("0.00") ?? "none"}")));
             await Flow($"falls_{name}", place, [pool], [falls], new SceneCamera(new Vector3(0, -1.5f, 1), 9));
         }
 
@@ -104,17 +138,19 @@ internal static class LightShots
             using var target = new CanvasRenderTarget(CanvasDevice.GetSharedDevice(), 1920, 1080, 96);
             renderer.Draw(target.Device, target, scene, 0);
             _ = target.GetPixelBytes(0, 0, 1, 1);
-            var times = new List<double>();
+            var (times, own) = (new List<double>(), new List<double>());
             for (var i = 0; i < 200; i++)
             {
                 var watch = Stopwatch.StartNew();
                 renderer.Draw(target.Device, target, scene, i / 60.0);
+                own.Add(watch.Elapsed.TotalMilliseconds);
                 _ = target.GetPixelBytes(0, 0, 1, 1);
                 times.Add(watch.Elapsed.TotalMilliseconds);
             }
 
             times.Sort();
-            report.Add($"{name}: {times[100]:0.0} ms a frame in the middle, 99 of 100 under {times[198]:0.0}");
+            own.Sort();
+            report.Add($"{name}: {times[100]:0.0} ms a frame in the middle, of them {own[100]:0.0} on the processor, 99 of 100 under {times[198]:0.0}");
         }
 
         return report;
@@ -181,7 +217,7 @@ internal static class LightShots
         });
         var water = new SceneWater(new Water()) { At = land.At, TilesPerLevel = 1 };
         var size = 20 * 48;
-        water.SetRegions([Region("river", 2, -0.5f, 9, 1.9f, 2.6f, new Vector2(0, 60)), Region("pool", 7, -7, -0.06f, -1.2f, 0.1f, Vector2.Zero)], size, size);
+        water.SetRegions([Region("river", 1.6f, -0.14f, 9, 1.9f, 2.6f, new Vector2(0, 60)), Region("pool", 7, -7, -0.14f, -1.2f, 0.1f, Vector2.Zero)], size, size);
         water.Water.SetLevel("river", 2.45f);
         water.Water.SetLevel("pool", -0.15f);
         water.SetGround(land.Heights!);

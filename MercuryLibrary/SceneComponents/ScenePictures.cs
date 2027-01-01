@@ -33,18 +33,23 @@ internal sealed class ScenePictures(IntPtr device)
     public int Unfinished => _kept.Values.Count(x => !x.View.IsCompleted);
 
     /// <summary>The picture, made now if it has to be. Colours of things the sun shines on are mixed as light.</summary>
-    public IntPtr Of(TerrainImage picture, bool isLight) => Ready(picture, isLight).GetAwaiter().GetResult();
+    public IntPtr Of(ModelPicture picture, bool isLight) => Ready(picture, isLight).GetAwaiter().GetResult();
 
     public IntPtr OfRocks(IReadOnlyList<RockTexture> kinds) => ReadyRocks(kinds).GetAwaiter().GetResult();
 
     public Task<IntPtr> Ready(TerrainImage picture, bool isLight) => Ready(picture, isLight, () => Make([picture], isLight, false));
+
+    /// <summary>A model's picture, which is none when its file can't be read.</summary>
+    public Task<IntPtr> Ready(ModelPicture picture, bool isLight) => Ready(picture, isLight, async () => await picture.ReadAsync().ConfigureAwait(false) is { } pixels ? Make([pixels], isLight, false) : IntPtr.Zero);
 
     public Task<IntPtr> ReadyRocks(IReadOnlyList<RockTexture> kinds) => Ready(kinds, true, () => Make([.. TerrainParts.PicturesOf(kinds)], true, true));
 
     // pictures in one array, their colours as they are on the screen
     public Task<IntPtr> ReadyAll(IReadOnlyList<TerrainImage> pictures) => Ready(pictures, false, () => Make(pictures, false, true));
 
-    private Task<IntPtr> Ready(object made, bool isLight, Func<IntPtr> make)
+    private Task<IntPtr> Ready(object made, bool isLight, Func<IntPtr> make) => Ready(made, isLight, () => Task.FromResult(make()));
+
+    private Task<IntPtr> Ready(object made, bool isLight, Func<Task<IntPtr>> make)
     {
         if (!_kept.TryGetValue((made, isLight), out var kept)) _kept[(made, isLight)] = kept = new Kept(Task.Run(make));
         kept.Used = Frame;

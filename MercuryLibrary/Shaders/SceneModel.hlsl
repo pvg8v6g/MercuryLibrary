@@ -25,6 +25,9 @@ struct Seen { float4 Place : SV_Position; float3 World : WORLD; float3 Normal : 
 Seen Posed(BodyPoint p)
 {
     float4x4 m = Bones[p.Bone.x] * p.Weights.x + Bones[p.Bone.y] * p.Weights.y + Bones[p.Bone.z] * p.Weights.z + Bones[p.Bone.w] * p.Weights.w;
+
+    // a model without bones, or a point that hangs on none of them
+    if (!any(p.Weights)) m = Bones[0];
     Seen o;
     o.World = mul(float4(p.Model.At, 1), m).xyz;
     o.Normal = normalize(mul(p.Model.Normal, (float3x3) m));

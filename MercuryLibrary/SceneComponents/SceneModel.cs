@@ -46,6 +46,15 @@ public sealed class SceneModel(LoadedModel model)
 
     public bool HasShadow { get; set; } = true;
 
+    /// <summary>
+    /// How dark the soft round shadow on the ground right under it is, 0 (none) to 1, so that nobody seems to float when the sun
+    /// is high or there's none. It stays on the ground when somebody jumps.
+    /// </summary>
+    public float Contact { get; set; }
+
+    /// <summary>How many tiles across that one is.</summary>
+    public float ContactWidth { get; set; } = 0.9f;
+
     /// <summary>Whether a light line shows where it is while something stands in front of it. For whoever the player follows or fights.</summary>
     public bool IsSeenThrough { get; set; }
 
@@ -104,7 +113,7 @@ public sealed class SceneModel(LoadedModel model)
         {
             if (HiddenParts.Contains(part.Name)) continue;
 
-            var holes = part.HasHoles ? Model.Pictures.GetValueOrDefault(part.Colours) : null;
+            var holes = part.HasHoles ? Model.Pictures.GetValueOrDefault(part.Colours)?.Hold() : null;
             for (var i = part.FirstCorner; i < part.FirstCorner + part.CornerCount; i += 3)
             {
                 var (a, b, c) = (file.Corners[i], file.Corners[i + 1], file.Corners[i + 2]);
@@ -162,6 +171,10 @@ public sealed class SceneModel(LoadedModel model)
     internal ReadOnlySpan<Matrix4x4> Pose()
     {
         var bones = Model.File.Bones;
+
+        // without any all of it moves as one
+        if (bones.Count == 0) return new[] { InWorld };
+
         if (_bones.Length != bones.Count) (_places, _bones, _held) = (new BonePlace[bones.Count], new Matrix4x4[bones.Count], new Matrix4x4[bones.Count]);
 
         for (var i = 0; i < _places.Length; i++) _places[i] = bones[i].Rest;

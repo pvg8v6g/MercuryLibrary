@@ -6,6 +6,7 @@ using MercuryLibrary.Direct3D;
 using MercuryLibrary.ImageComponents;
 using Microsoft.Graphics.Canvas;
 using Microsoft.UI;
+using Windows.Foundation;
 
 namespace MercuryLibrary.SceneComponents;
 
@@ -55,9 +56,12 @@ public sealed partial class SceneRenderer
     // the pictures on the cards, drawn by Win2D before the scene
     private readonly Dictionary<SceneCard, CanvasRenderTarget> _cards = [];
     private CanvasRenderTarget? _fog;
+
+    // the image files on them, and when they were last shown
+    private readonly Dictionary<string, (Task<CanvasBitmap?> Image, long Used)> _images = [];
     private bool _hasFog;
 
-    private IntPtr _cardNumbers, _fallsNumbers, _fallsPlace, _cardVertex, _cardPixel, _overPixel, _fallsVertex, _fallsPixel, _ready, _laidOver;
+    private IntPtr _cardNumbers, _fallsNumbers, _fallsPlace, _cardVertex, _cardPixel, _overPixel, _contactPixel, _fallsVertex, _fallsPixel, _ready, _laidOver;
 
     #endregion
 
@@ -71,6 +75,12 @@ public sealed partial class SceneRenderer
         List<SceneCard> shown = [.. scene.Cards.Now.Where(x => x.IsShown)];
         foreach (var falls in scene.Waterfalls.Now)
             if (falls.Update(seconds, camera) is { } mist) shown.Add(mist);
+        foreach (var old in _images.Where(x => _frame - x.Value.Used > Kept && x.Value.Image.IsCompleted).Select(x => x.Key).ToArray())
+        {
+            _images[old].Image.Result?.Dispose();
+            _images.Remove(old);
+        }
+
         shown.RemoveAll(x => x.Picture.Opacity <= 0 || x.Area.Width < 1 || x.Area.Height < 1 || !eye.Sees(x.At, (float) (Math.Max(Math.Abs(x.Area.Left), Math.Abs(x.Area.Right)) + Math.Max(Math.Abs(x.Area.Top), Math.Abs(x.Area.Bottom))) / x.PixelsPerTile));
         foreach (var gone in _cards.Keys.Except(shown).ToArray())
         {
@@ -80,7 +90,26 @@ public sealed partial class SceneRenderer
 
         foreach (var card in shown)
         {
-            var (wide, tall) = ((float) Math.Ceiling(card.Area.Width), (float) Math.Ceiling(card.Area.Height));
+            var image = ImageOf(device, card.Picture);
+            if (image is null && card.Picture.ImagePath.Length > 0) continue;
+
+            // an image is drawn as big as it is, and the card stretches it
+            var part = image is null ? card.Area : card.Picture.Viewport ?? new Rect(0, 0, image.Size.Width, image.Size.Height);
+            var (wide, tall) = ((float) Math.Ceiling(part.Width), (float) Math.Ceiling(part.Height));
+            if (wide < 1 || tall < 1) continue;
+
+            // turned or stretched about its middle it needs more room
+            var (own, around) = (new Vector2(wide, tall), Vector2.Zero);
+            card.Grown = Vector2.One;
+            if (image is not null && (card.Picture.Rotate != 0 || card.Picture.ScaleX != 1 || card.Picture.ScaleY != 1))
+            {
+                var (stretched, (sin, cos)) = (own * new Vector2(MathF.Abs(card.Picture.ScaleX), MathF.Abs(card.Picture.ScaleY)), MathF.SinCos(card.Picture.Rotate * MathF.PI / 180));
+                var room = Vector2.Max(own, new Vector2((stretched.X * MathF.Abs(cos)) + (stretched.Y * MathF.Abs(sin)), (stretched.X * MathF.Abs(sin)) + (stretched.Y * MathF.Abs(cos))));
+                around = new Vector2(MathF.Ceiling((room.X - wide) / 2), MathF.Ceiling((room.Y - tall) / 2));
+                (wide, tall) = (wide + (around.X * 2), tall + (around.Y * 2));
+                card.Grown = new Vector2(wide, tall) / own;
+            }
+
             if (!_cards.TryGetValue(card, out var picture) || !IsFor(picture, wide, tall))
             {
                 picture?.Dispose();
@@ -88,6 +117,14 @@ public sealed partial class SceneRenderer
             }
 
             Clear(picture);
+            if (image is not null)
+            {
+                (card.Picture.X, card.Picture.Y) = ((int) around.X, (int) around.Y);
+                using var session = picture.CreateDrawingSession();
+                GameCanvasView.DrawSprite(session, device, image, card.Picture, null);
+                continue;
+            }
+
             (card.Picture.X, card.Picture.Y) = ((int) -Math.Floor(card.Area.X), (int) -Math.Floor(card.Area.Y));
             SceneDrawing.Draw(card.Picture, picture, picture, seconds);
         }
@@ -117,21 +154,46 @@ public sealed partial class SceneRenderer
         }
     }
 
+    // nothing until it has been read
+    private CanvasBitmap? ImageOf(CanvasDevice device, PictureBox picture)
+    {
+        if (picture.ImagePath.Length == 0) return null;
+
+        var path = Path.IsPathRooted(picture.ImagePath) ? picture.ImagePath : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, picture.ImagePath);
+        var image = _images.TryGetValue(path, out var kept) ? kept.Image : Task.Run(() => ReadAsync(device, path));
+        _images[path] = (image, _frame);
+        return image.IsCompletedSuccessfully ? image.Result : null;
+
+        static async Task<CanvasBitmap?> ReadAsync(CanvasDevice device, string path)
+        {
+            try
+            {
+                return File.Exists(path) ? await CanvasBitmap.LoadAsync(device, path, 96) : null;
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or System.Runtime.InteropServices.COMException)
+            {
+                return null;
+            }
+        }
+    }
+
     private void LeavePictures()
     {
+        foreach (var (image, _) in _images.Values) _ = image.ContinueWith(x => x.Result?.Dispose(), TaskContinuationOptions.OnlyOnRanToCompletion);
+        _images.Clear();
         foreach (var picture in _cards.Values) picture.Dispose();
         _cards.Clear();
         _fog?.Dispose();
         _fog = null;
     }
 
-    private void ShowPicture(CanvasRenderTarget picture)
+    private void ShowPicture(CanvasRenderTarget picture, uint slot = 0)
     {
         var texture = Direct3DInterop.GetDxgiInterface(picture, Direct3DInterop.Texture2D);
         var view = D3D11.CreateShaderResourceView(_device, texture);
 
         // the graphics card keeps what it's given for as long as it needs it
-        D3D11.SetPicture(_context, 0, view);
+        D3D11.SetPicture(_context, slot, view);
         D3D11.Release(ref view);
         D3D11.Release(ref texture);
     }
@@ -173,17 +235,62 @@ public sealed partial class SceneRenderer
         EndFlat();
     }
 
-    // those that get dark at night are drawn before the lights, and the others after them
+    // on the ground before anybody stands on it
+    private void DrawContacts(IEnumerable<SceneModel> models, SceneCamera camera, Matrix4x4 view)
+    {
+        CardShown[] all = [.. models.Where(x => x is { Contact: > 0, ContactWidth: > 0 }).Take(MostCards).Select(x => new CardShown(new Vector4(x.At, x.ContactWidth / 2), new Vector4(camera.Right * x.ContactWidth, 0), new Vector4(camera.Up * (x.ContactWidth * 2), 0), new Vector4(0, 0, 0, Math.Clamp(x.Contact * x.Opacity, 0, 1)), new Vector4(0, 0, 1, 1)))];
+        if (all.Length == 0) return;
+
+        TakePicture();
+        StartFlat(_cardNumbers);
+        D3D11.SetBlend(_context, _laidOver);
+        D3D11.SetDepthState(_context, _always, Solid);
+        D3D11.SetPicture(_context, 1, _farSeen);
+        D3D11.SetShaders(_context, _cardVertex, _contactPixel);
+        Matrix4x4.Invert(view, out var back);
+        UpdateCards(all, new CardNumbers(view, back, new Vector4(camera.ToEye, 0), new Vector4(_width, _height, 0, 0)));
+        D3D11.Draw(_context, 6, (uint) all.Length);
+        EndFlat();
+        D3D11.SetTarget(_context, _colorView, _depthView, _width, _height);
+    }
+
+    private void UpdateCards(ReadOnlySpan<CardShown> shown, CardNumbers first)
+    {
+        var numbers = new byte[Unsafe.SizeOf<CardNumbers>() + (Unsafe.SizeOf<CardShown>() * MostCards)];
+        MemoryMarshal.Write(numbers, first);
+        shown.CopyTo(MemoryMarshal.Cast<byte, CardShown>(numbers.AsSpan(Unsafe.SizeOf<CardNumbers>())));
+        D3D11.Update<byte>(_context, _cardNumbers, numbers);
+    }
+
+    // before the lights, which are on it like on what's behind it
+    private void DrawFog()
+    {
+        if (!_hasFog) return;
+
+        StartFlat(_cardNumbers);
+        D3D11.SetBlend(_context, _laidOver);
+        D3D11.SetDepthState(_context, _always, Solid);
+        D3D11.SetShaders(_context, _coverVertex, _overPixel);
+        ShowPicture(_fog!);
+        D3D11.Draw(_context, 3);
+        EndFlat();
+    }
+
+    // after the lights: those that get dark at night have them on themselves, and the fog over them
     private void DrawCards(Scene scene, SceneCamera camera, Matrix4x4 view, double seconds, bool isLit)
     {
         SceneCard[] cards = [.. _cards.Keys.Where(x => x.IsLit == isLit).OrderBy(x => Vector3.Dot(x.At, camera.ToEye) + x.Nearer)];
         var drops = isLit ? Drops(scene, camera, seconds) : [];
-        if (cards.Length == 0 && drops.Count == 0 && !(isLit && _hasFog)) return;
+        if (cards.Length == 0 && drops.Count == 0) return;
 
         if (cards.Length > 0) TakePicture();
         StartFlat(_cardNumbers);
         D3D11.SetBlend(_context, _laidOver);
         D3D11.SetPicture(_context, 1, _farSeen);
+        D3D11.SetConstants(_context, 2, _lightNumbers);
+        D3D11.SetPicture(_context, 2, _cubes.Seen);
+        D3D11.SetPicture(_context, 3, _stillCubes.Seen);
+        if (isLit && _hasFog) ShowPicture(_fog!, 4);
         D3D11.SetShaders(_context, _cardVertex, _cardPixel);
         Matrix4x4.Invert(view, out var back);
         if (drops.Count > 0) Draw(CollectionsMarshal.AsSpan(drops), 0.3f);
@@ -193,23 +300,12 @@ public sealed partial class SceneRenderer
             Draw(Shown(card, camera), card.Nearer);
         }
 
-        if (isLit && _hasFog)
-        {
-            D3D11.SetDepthState(_context, _always, Solid);
-            D3D11.SetShaders(_context, _coverVertex, _overPixel);
-            ShowPicture(_fog!);
-            D3D11.Draw(_context, 3);
-        }
-
         EndFlat();
         return;
 
         void Draw(ReadOnlySpan<CardShown> shown, float nearer)
         {
-            var numbers = new byte[Unsafe.SizeOf<CardNumbers>() + (Unsafe.SizeOf<CardShown>() * MostCards)];
-            MemoryMarshal.Write(numbers, new CardNumbers(view, back, new Vector4(camera.ToEye, nearer), new Vector4(_width, _height, 0, 0)));
-            shown.CopyTo(MemoryMarshal.Cast<byte, CardShown>(numbers.AsSpan(Unsafe.SizeOf<CardNumbers>())));
-            D3D11.Update<byte>(_context, _cardNumbers, numbers);
+            UpdateCards(shown, new CardNumbers(view, back, new Vector4(camera.ToEye, nearer), new Vector4(_width, _height, isLit && _isLit ? 1 : 0, isLit && _hasFog ? 1 : 0)));
             D3D11.Draw(_context, 6, (uint) shown.Length);
         }
     }
@@ -218,6 +314,7 @@ public sealed partial class SceneRenderer
     private static CardShown[] Shown(SceneCard card, SceneCamera camera)
     {
         var (area, tile) = (card.Area, card.PixelsPerTile);
+        if (card.Grown != Vector2.One) area = new Rect(area.X - (area.Width * (card.Grown.X - 1) / 2), area.Y - (area.Height * (card.Grown.Y - 1) / 2), area.Width * card.Grown.X, area.Height * card.Grown.Y);
         var along = card.Along ?? camera.Right;
         var right = along * (float) area.Width / 2 / tile;
         var middle = card.At + (along * (float) (area.X + (area.Width / 2)) / tile);
@@ -268,7 +365,7 @@ public sealed partial class SceneRenderer
     {
         D3D11.SetBlend(_context, IntPtr.Zero);
         D3D11.SetPicture(_context, 0, IntPtr.Zero);
-        D3D11.SetPicture(_context, 1, IntPtr.Zero);
+        for (var i = 1u; i < 5; i++) D3D11.SetPicture(_context, i, IntPtr.Zero);
         D3D11.SetConstants(_context, 1, _frameNumbers);
     }
 
@@ -281,7 +378,7 @@ public sealed partial class SceneRenderer
         _cardNumbers = Room<CardNumbers>(Unsafe.SizeOf<CardShown>() * MostCards);
         _fallsPlace = Room<FallsPlace>(Unsafe.SizeOf<Vector4>() * MostRows);
         _fallsNumbers = Room<FallsLook>(0);
-        (_cardVertex, _cardPixel, _overPixel) = (VertexOnly("CardVertex"), Pixel("CardPixel"), Pixel("OverPixel"));
+        (_cardVertex, _cardPixel, _overPixel, _contactPixel) = (VertexOnly("CardVertex"), Pixel("CardPixel"), Pixel("OverPixel"), Pixel("ContactPixel"));
         (_fallsVertex, _fallsPixel) = (VertexOnly("WaterfallVertex"), Pixel("WaterfallPixel"));
         _ready = D3D11.CreateDepthState(_device, false, D3D11.CompareLessEqual, D3D11.CompareAlways);
         _laidOver = D3D11.CreateBlend(_device, D3D11.BlendOne, D3D11.BlendInverseSourceAlpha);
@@ -295,6 +392,7 @@ public sealed partial class SceneRenderer
         D3D11.Release(ref _ready);
         D3D11.Release(ref _fallsPixel);
         D3D11.Release(ref _fallsVertex);
+        D3D11.Release(ref _contactPixel);
         D3D11.Release(ref _overPixel);
         D3D11.Release(ref _cardPixel);
         D3D11.Release(ref _cardVertex);

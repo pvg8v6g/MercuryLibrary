@@ -226,7 +226,7 @@ public sealed partial class SceneRenderer : IDisposable
         var (sunView, toSun) = SunView(camera, sun, aspect);
         var frame = new Frame
         {
-            View = view, Sun = sunView, ToSun = new Vector4(toSun, Math.Clamp(sun.Strength, 0, 1)), ToEye = new Vector4(camera.ToEye, 0),
+            View = view, Sun = sunView, ToSun = new Vector4(toSun, sun.HasShadows ? Math.Clamp(sun.Strength, 0, 1) : 0), ToEye = new Vector4(camera.ToEye, 0),
             Screen = new Vector4(_width, _height, scene.LineWidth > 0 ? MathF.Max(1, scene.LineWidth * _height / camera.Tall) : 0, scene.Bumpiness),
             InShade = new Vector4(sun.InShade, 1f / SunSize)
         };
@@ -243,7 +243,7 @@ public sealed partial class SceneRenderer : IDisposable
             else props.Add(model);
         }
 
-        var lights = LightsIn(scene, seconds, eyeSees);
+        var lights = LightsIn(scene, seconds, eyeSees, aspect);
         var casting = CastingOf(lights, lands, bodies, props);
         var groups = Gather(props, eyeSees, sunSees, sun.HasShadows, casting);
         SceneModel[] forSun = sun.HasShadows ? [.. bodies.Where(x => x is { HasShadow: true, Opacity: >= 1 } && Sees(sunSees, x))] : [];
@@ -308,6 +308,8 @@ public sealed partial class SceneRenderer : IDisposable
             DrawProps(group, _propLine, _linePixel, false);
         }
 
+        DrawContacts(inView.Concat(props.Where(x => x.Contact > 0 && Sees(eyeSees, x))), camera, view);
+
         // before they're drawn themselves, so that an arm behind their own back doesn't count as hidden
         foreach (var body in forEye.Where(x => !x.IsSeenThrough)) DrawWhole(body, frame.Screen.Z > 0);
         SceneModel[] seenThrough = [.. forEye.Where(x => x.IsSeenThrough)];
@@ -324,8 +326,9 @@ public sealed partial class SceneRenderer : IDisposable
         DrawWaters(scene, camera, view, seconds, eyeSees);
         DrawWaterfalls(scene, camera, view, seconds, eyeSees);
         DrawSeeThrough([.. inView.Where(x => x.Opacity < 1)], [.. groups.Where(x => x.SeenThrough is not null)], camera);
-        DrawCards(scene, camera, view, seconds, true);
+        DrawFog();
         DrawLights(scene, lights, camera, view, seconds);
+        DrawCards(scene, camera, view, seconds, true);
         DrawCards(scene, camera, view, seconds, false);
         DrawEffects(scene, camera, aspect);
         D3D11.Resolve(_context, _flat, _color, D3D11.FormatBgra8Screen);
@@ -472,12 +475,15 @@ public sealed partial class SceneRenderer : IDisposable
         sight.Sees(Vector3.Transform(model.Model.Middle, model.InWorld), model.Model.Reach * model.Size * (model.Motions.Count > 0 ? SceneModel.MostReach : 1));
 
     // props that look the same, drawn in one go, with where each one stands put on the graphics card
-    private List<Group> Gather(List<SceneModel> props, Sight eye, Sight sun, bool hasShadows, List<Casting> casting)
+    private List<Group> Gather(List<SceneModel> props, Sight eye, Sight sun, bool hasShadows, List<LightSide> casting)
     {
         var groups = new List<Group>();
-        var copies = new List<Copy>(props.Count);
-        HashSet<SceneModel>[] lit = [.. casting.Select(x => x.IsNew ? x.Props.ToHashSet() : [])];
-        foreach (var same in props.GroupBy(x => (x.Model, x.HiddenParts, x.IsThin, SeenThrough: x.Opacity < 1 ? x : null)))
+        var copies = new List<Copy>();
+        Dictionary<LoadedModel, SceneModel[]>[] lit = [.. casting.Select(x => x.Props.GroupBy(p => p.Model).ToDictionary(p => p.Key, p => p.ToArray()))];
+
+        // most of a big world isn't anywhere near the view
+        var inLight = casting.SelectMany(x => x.Props).ToHashSet();
+        foreach (var same in props.Where(x => Sees(eye, x) || (hasShadows && Sees(sun, x)) || inLight.Contains(x)).GroupBy(x => (x.Model, x.HiddenParts, x.IsThin, SeenThrough: x.Opacity < 1 ? x : null)))
         {
             var first = (uint) copies.Count;
             if (hasShadows && same.Key.SeenThrough is null) copies.AddRange(same.Where(x => x.HasShadow && Sees(sun, x)).Select(Copied));
@@ -488,7 +494,7 @@ public sealed partial class SceneRenderer : IDisposable
             for (var i = 0; i < lit.Length; i++)
             {
                 var start = (uint) copies.Count;
-                if (lit[i].Count > 0) copies.AddRange(same.Where(lit[i].Contains).Select(Copied));
+                if (same.Key.SeenThrough is null && lit[i].TryGetValue(same.Key.Model, out var own)) copies.AddRange(own.Where(x => ReferenceEquals(x.HiddenParts, same.Key.HiddenParts) && x.IsThin == same.Key.IsThin).Select(Copied));
                 forLights[i] = (start, (uint) copies.Count - start);
             }
 
@@ -596,7 +602,7 @@ public sealed partial class SceneRenderer : IDisposable
         return parts;
     }
 
-    private IntPtr PictureOf(TerrainImage? picture, bool isLight, IntPtr without) => picture is null ? without : _pictures!.Of(picture, isLight);
+    private IntPtr PictureOf(ModelPicture? picture, bool isLight, IntPtr without) => picture is not null && _pictures!.Of(picture, isLight) is var view && view != IntPtr.Zero ? view : without;
 
     // what hasn't been drawn for a while
     private void GiveBack()

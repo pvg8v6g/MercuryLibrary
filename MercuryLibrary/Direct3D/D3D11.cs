@@ -555,6 +555,8 @@ internal static unsafe class D3D11
     // rowPitch is the bytes in a row of a texture; a buffer has none. The part is one picture of an array of them
     public static void Update<T>(IntPtr context, IntPtr resource, ReadOnlySpan<T> data, uint rowPitch = 0, uint part = 0) where T : unmanaged
     {
+        if (data.IsEmpty) return;
+
         fixed (T* p = data)
         {
             ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, void*, void*, uint, uint, void>) Method(context, 48))(context, resource, part, null, p, rowPitch, 0);

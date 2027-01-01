@@ -1,0 +1,58 @@
+<Page x:Class="DemoApp.ScenePage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:mercury="using:MercuryLibrary.CanvasComponents">
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="320" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <ScrollViewer Grid.Column="0"
+                      Padding="16"
+                      Background="{ThemeResource LayerFillColorDefaultBrush}">
+            <StackPanel Spacing="10">
+                <TextBlock Text="3D Scene"
+                           Style="{ThemeResource TitleTextBlockStyle}" />
+
+                <TextBlock Text="Land, water, models, a campfire and weather in one world, with a 2D sprite on top of it."
+                           TextWrapping="Wrap"
+                           Opacity="0.8" />
+
+                <TextBlock Text="Look East" />
+                <Slider Minimum="-12" Maximum="12" StepFrequency="0.1"
+                        Value="{x:Bind ViewModel.East, Mode=TwoWay}" />
+
+                <TextBlock Text="Look North" />
+                <Slider Minimum="-12" Maximum="12" StepFrequency="0.1"
+                        Value="{x:Bind ViewModel.North, Mode=TwoWay}" />
+
+                <TextBlock Text="Tiles From Top To Bottom" />
+                <Slider Minimum="4" Maximum="30" StepFrequency="0.1"
+                        Value="{x:Bind ViewModel.Tall, Mode=TwoWay}" />
+
+                <TextBlock Text="Camera Tilt (degrees)" />
+                <Slider Minimum="15" Maximum="90"
+                        Value="{x:Bind ViewModel.Tilt, Mode=TwoWay}" />
+
+                <TextBlock Text="Sun (from where it rises to where it sets)" />
+                <Slider Minimum="0.05" Maximum="0.95" StepFrequency="0.01"
+                        Value="{x:Bind ViewModel.SunWay, Mode=TwoWay}" />
+
+                <CheckBox Content="Night"
+                          IsChecked="{x:Bind ViewModel.IsNight, Mode=TwoWay}" />
+
+                <CheckBox Content="Fog"
+                          IsChecked="{x:Bind ViewModel.HasFog, Mode=TwoWay}" />
+
+                <CheckBox Content="Rain"
+                          IsChecked="{x:Bind ViewModel.HasRain, Mode=TwoWay}" />
+            </StackPanel>
+        </ScrollViewer>
+
+        <mercury:GameCanvasView Grid.Column="1"
+                                UpdateRate="16.66666667"
+                                Sprites="{x:Bind ViewModel.Sprites, Mode=OneWay}" />
+    </Grid>
+</Page>

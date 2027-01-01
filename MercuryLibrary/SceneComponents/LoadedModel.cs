@@ -12,7 +12,13 @@ public sealed class LoadedModel
 
     /// <param name="file">The model.</param>
     /// <param name="pictures">Its parts' pictures, by the names the parts call them. One that's missing leaves the part plain.</param>
-    public LoadedModel(ModelFile file, IReadOnlyDictionary<string, TerrainImage> pictures)
+    public LoadedModel(ModelFile file, IReadOnlyDictionary<string, TerrainImage> pictures) : this(file, pictures.ToDictionary(x => x.Key, x => new ModelPicture(x.Value)))
+    {
+    }
+
+    /// <param name="file">The model.</param>
+    /// <param name="pictures">Its parts' pictures, by the names the parts call them. One that's missing leaves the part plain.</param>
+    public LoadedModel(ModelFile file, IReadOnlyDictionary<string, ModelPicture> pictures)
     {
         File = file;
         Pictures = pictures;
@@ -23,7 +29,7 @@ public sealed class LoadedModel
 
     public ModelFile File { get; }
 
-    public IReadOnlyDictionary<string, TerrainImage> Pictures { get; }
+    public IReadOnlyDictionary<string, ModelPicture> Pictures { get; }
 
     // the ball it fits in at rest
     internal Vector3 Middle { get; }
@@ -32,13 +38,12 @@ public sealed class LoadedModel
 
     internal IReadOnlyList<Matrix4x4> Unbind => _unbind;
 
-    /// <summary>Reads a .model file and its pictures without holding up whoever asks.</summary>
+    /// <summary>Reads a .model file without holding up whoever asks. Its pictures are read when it first comes near the view.</summary>
     public static async Task<LoadedModel> LoadAsync(string path)
     {
         var file = await Task.Run(() => ModelFile.Load(path)).ConfigureAwait(false);
         var names = file.Parts.SelectMany(x => new[] { x.Colours, x.Bumps }).Where(x => x.Length > 0).Distinct().ToArray();
-        var pictures = await Task.WhenAll(names.Select(x => TerrainImage.LoadAsync(file.PathOf(x)!))).ConfigureAwait(false);
-        return new LoadedModel(file, names.Zip(pictures).Where(x => x.Second is not null).ToDictionary(x => x.First, x => x.Second!));
+        return new LoadedModel(file, names.ToDictionary(x => x, x => new ModelPicture(file.PathOf(x)!)));
     }
 
     // a motion on this skeleton, worked out once

@@ -162,6 +162,11 @@ float3 ToScreen(float3 light)
     return light <= 0.0031308 ? light * 12.92 : 1.055 * pow(max(light, 0.0001), 1 / 2.4) - 0.055;
 }
 
+// which way the rock is turned for its texture, for a 3D scene to say otherwise
+#ifndef ROCK_TURN
+#define ROCK_TURN(n) (n)
+#endif
+
 // the rock at a spot. The texture is seen from the front or from the side, whichever way the rock faces, never from above:
 // slabs stay upright
 float3 Rock(float3 place, float3 n, float dark)
@@ -169,7 +174,8 @@ float3 Rock(float3 place, float3 n, float dark)
     // east, north and up, in metres
     float2 world = float2(place.x + RockOrigin.x, -(place.z * BrushStretch + RockOrigin.y)) / PixelsPerMetre;
     float height = place.y * MetresPerHeight;
-    float side = saturate((abs(n.x) / (abs(n.x) + abs(n.y) + 0.0001) - 0.4) / 0.2);
+    float3 turn = ROCK_TURN(n);
+    float side = saturate((abs(turn.x) / (abs(turn.x) + abs(turn.y) + 0.0001) - 0.4) / 0.2);
     float2 front = float2(world.x, -height) / TextureSize;
     float2 turned = float2(world.y, -height) / TextureSize;
     float2 frontDx = ddx(front), frontDy = ddy(front), turnedDx = ddx(turned), turnedDy = ddy(turned);

@@ -25,7 +25,7 @@ internal sealed class LandShape : IDisposable
         var heights = Heights = land.Heights;
         var (across, down) = ((heights.Columns + BlockSize - 2) / BlockSize, (heights.Rows + BlockSize - 2) / BlockSize);
         var made = new (List<uint> Corners, float Low, float High)[across * down];
-        Parallel.For(0, made.Length, i => made[i] = Make(heights, i % across * BlockSize, i / across * BlockSize));
+        Parallel.For(0, made.Length, i => made[i] = Make(land, i % across * BlockSize, i / across * BlockSize));
 
         _blocks = new Block[made.Length];
         var (stonePoints, stones) = LandRim.Make(land);
@@ -77,6 +77,10 @@ internal sealed class LandShape : IDisposable
     {
         var heights = land.Heights;
         var (across, down) = (heights.ColumnSpacing, heights.RowSpacing);
+
+        // a land of only a few points would take the slope of what's far away for its own
+        if (MathF.Max(across, down) > land.Tile) return;
+
         for (var row = 0; row < heights.Rows; row++)
         for (var column = 0; column < heights.Columns; column += row == 0 || row == heights.Rows - 1 ? 1 : heights.Columns - 1)
         {
@@ -119,8 +123,9 @@ internal sealed class LandShape : IDisposable
         if (count > 0) D3D11.DrawIndexed(context, count, first);
     }
 
-    private static (List<uint> Corners, float Low, float High) Make(TerrainHeights heights, int left, int top)
+    private static (List<uint> Corners, float Low, float High) Make(LandAround land, int left, int top)
     {
+        var heights = land.Heights;
         var (right, bottom) = (Math.Min(left + BlockSize, heights.Columns - 1), Math.Min(top + BlockSize, heights.Rows - 1));
         var (low, high) = (float.MaxValue, float.MinValue);
         var hasHole = false;
@@ -154,8 +159,21 @@ internal sealed class LandShape : IDisposable
         {
             for (var i = -1; i <= BlockSize + 1; i++)
                 if (Differs(left + i, top - 1) || Differs(left + i, bottom + 1) || Differs(left - 1, top + i) || Differs(right + 1, top + i)) return false;
+            return !land.HasNeighbours || IsLevelNextDoor();
+        }
+
+        // and at the land's own border, when the one next to it does
+        bool IsLevelNextDoor()
+        {
+            var (across, down) = (heights.ColumnSpacing, heights.RowSpacing);
+            for (var column = left; column <= right; column++)
+                if ((top == 0 && Leans(column * across, -down)) || (bottom == heights.Rows - 1 && Leans(column * across, (bottom + 1) * down))) return false;
+            for (var row = top; row <= bottom; row++)
+                if ((left == 0 && Leans(-across, row * down)) || (right == heights.Columns - 1 && Leans((right + 1) * across, row * down))) return false;
             return true;
         }
+
+        bool Leans(float x, float z) => land.GroundAt(x, z) is var height && !float.IsNaN(height) && MathF.Abs(height - (low * heights.UnitHeight)) > 0.001f;
 
         bool Differs(int column, int row) => heights[column, row] is var height && !float.IsNaN(height) && !height.Equals(low);
     }

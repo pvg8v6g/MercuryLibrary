@@ -944,20 +944,22 @@ public class Water : PictureBox
         if (!_levelBitmapDirty && _levelBitmap is not null && ReferenceEquals(_levelDevice, device)) return _levelBitmap;
 
         _levelBitmap?.Dispose();
-        var pixels = MemoryMarshal.AsBytes(LevelValues(_ => 1.0f).AsSpan()).ToArray();
+        var pixels = MemoryMarshal.AsBytes(LevelValues(_levelTexels, _wetTexels, _ => 1.0f).AsSpan()).ToArray();
         _levelBitmap = CanvasBitmap.CreateFromBytes(device, pixels, _fieldTexelsX, _fieldTexelsY, DirectXPixelFormat.R16G16B16A16Float, 96, CanvasAlphaMode.Premultiplied);
         _levelDevice = device;
         _levelBitmapDirty = false;
         return _levelBitmap;
     }
 
-    private Half[] LevelValues(Func<int, float> alpha)
+    private float[] Raw(float[] ofBodies) => [.. _texelBody.Select(x => x < 0 ? LevelMin : ofBodies[x])];
+
+    private Half[] LevelValues(float[] levels, float[] wets, Func<int, float> alpha)
     {
         var values = new Half[_levelTexels.Length * 4];
         for (var i = 0; i < _levelTexels.Length; i++)
         {
-            values[(i * 4) + 0] = (Half) Math.Clamp((_levelTexels[i] - LevelMin) / LevelRange, 0, 1);
-            values[(i * 4) + 1] = (Half) Math.Clamp((_wetTexels[i] - LevelMin) / LevelRange, 0, 1);
+            values[(i * 4) + 0] = (Half) Math.Clamp((levels[i] - LevelMin) / LevelRange, 0, 1);
+            values[(i * 4) + 1] = (Half) Math.Clamp((wets[i] - LevelMin) / LevelRange, 0, 1);
             values[(i * 4) + 2] = (Half) (i < _rough.Length ? _rough[i] : 0.0f);
             values[(i * 4) + 3] = (Half) alpha(i);
         }
@@ -1038,7 +1040,8 @@ public class Water : PictureBox
 
             if (_shownLevels is null || _shownVersion != _levelVersion)
             {
-                _shownLevels = LevelValues(i => _texelBody[i]);
+                // two bodies that meet stand at their own heights in a scene, with no slope from one to the other
+                _shownLevels = LevelValues(Raw(_builtLevels), Raw(_builtWet), i => _texelBody[i]);
                 _shownVersion = _levelVersion;
             }
 

@@ -38,7 +38,7 @@ for %%S in (WaterPixel WetPixel) do (
 %FXC% /nologo /T vs_5_0 /O3 /E WaterfallVertex /Fo SceneWaterfallVertex.bin SceneWaterfall.hlsl || exit /b 1
 %FXC% /nologo /T ps_5_0 /O3 /E WaterfallPixel /Fo SceneWaterfallPixel.bin SceneWaterfall.hlsl || exit /b 1
 %FXC% /nologo /T vs_5_0 /O3 /E CardVertex /Fo SceneCardVertex.bin SceneCard.hlsl || exit /b 1
-for %%S in (CardPixel OverPixel) do (
+for %%S in (CardPixel OverPixel ContactPixel) do (
     %FXC% /nologo /T ps_5_0 /O3 /E %%S /Fo Scene%%S.bin SceneCard.hlsl || exit /b 1
 )
 for %%S in (EdgePixel LightPixel LightSamplePixel) do (

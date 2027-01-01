@@ -141,6 +141,10 @@
             <local:DistortionsPage />
         </TabViewItem>
 
+        <TabViewItem Header="3D Scene" IsClosable="False">
+            <local:ScenePage />
+        </TabViewItem>
+
         <TabViewItem Header="Smoke" IsClosable="False">
             <local:SmokePage />
         </TabViewItem>

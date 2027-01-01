@@ -1,10 +1,16 @@
 // The land of a 3D scene: what a TerrainView shows (Terrain.hlsl), standing in the world with the sun's shadows on it.
 #include "SceneFrame.hlsli"
 
-// of a cliff seen from behind there's only the lip, a pixel thin, which is ground and not a line of rock
-// The stones along it are all rock
+// of a cliff seen from behind there's only the lip, a pixel thin, which is ground and not a line of rock. In a fold between
+// two steep faces the slope turns away as well, but the faces themselves don't, and that stays rock. The stones along a
+// lip are all rock
 static bool IsStone;
-#define ROCK_SHOWS(amount, normal) IsStone ? 1 : (amount) * smoothstep(-0.15, 0, dot(float3(normal.x, -normal.z, normal.y), ToEye.xyz))
+static float3 Face;         // which way the piece of land in this pixel itself lies
+#define ROCK_SHOWS(amount, normal) IsStone ? 1 : (amount) * max(smoothstep(-0.15, 0, dot(float3(normal.x, -normal.z, normal.y), ToEye.xyz)), saturate((0.72 - Face.z) / 0.1))
+
+// where the slope turns so sharply that it's smoothed into something the face isn't, the texture goes by the face, or it
+// would be pulled long on it
+#define ROCK_TURN(n) lerp(n, Face, saturate((1 - dot(n, Face)) * 4))
 
 cbuffer Laid : register(b4)
 {
@@ -59,6 +65,9 @@ float4 LandSunVertex(float3 position : POSITION) : SV_Position { return mul(floa
 
 float4 LandPixel(LandSeen i) : SV_Target
 {
+    Face = normalize(cross(ddx(i.World), ddy(i.World)));
+    if (Face.z < 0) Face = -Face;
+
     // a stone keeps how deep in the joint to the next one it is where the ground keeps what it borrows
     IsStone = i.Land.Borrowed.y > 1;
     float joint = IsStone ? i.Land.Borrowed.x : 0;
