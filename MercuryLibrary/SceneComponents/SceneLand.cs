@@ -29,4 +29,9 @@ public sealed class SceneLand
     public float Shading { get; set; } = 1;
 
     public bool IsShown { get; set; } = true;
+
+    // what it fits in, in the world
+    internal (Vector3 Low, Vector3 High) Box => Heights is { } heights
+        ? (At + (new Vector3(0, -heights.Depth, heights.Min * heights.UnitHeight) / PixelsPerTile), At + (new Vector3(heights.Width, 0, heights.Max * heights.UnitHeight) / PixelsPerTile))
+        : (At, At);
 }

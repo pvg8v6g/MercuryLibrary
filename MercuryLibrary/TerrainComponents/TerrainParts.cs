@@ -46,7 +46,7 @@ internal sealed class TerrainParts(IntPtr device, IntPtr context) : IDisposable
     #region Structures
 
     [StructLayout(LayoutKind.Sequential)]
-    private readonly record struct Vertex(Vector3 Position, Vector3 Normal, TerrainHeights.Borrowed Borrowed);
+    internal readonly record struct Vertex(Vector3 Position, Vector3 Normal, TerrainHeights.Borrowed Borrowed);
 
     // the shader's Constants
     [StructLayout(LayoutKind.Sequential)]
@@ -147,7 +147,7 @@ internal sealed class TerrainParts(IntPtr device, IntPtr context) : IDisposable
     }
 
     // its triangles without any pictures
-    public void DrawShape()
+    private void DrawShape()
     {
         D3D11.SetTriangles(context, _vertices, (uint) Marshal.SizeOf<Vertex>(), _indices);
         D3D11.DrawIndexed(context, _indexCount);
@@ -186,7 +186,7 @@ internal sealed class TerrainParts(IntPtr device, IntPtr context) : IDisposable
         _heights = heights;
     }
 
-    private static Vertex[] Corners(TerrainHeights heights)
+    internal static Vertex[] Corners(TerrainHeights heights)
     {
         var vertices = new Vertex[heights.Columns * heights.Rows];
         var borrowed = heights.Borrow();
@@ -272,9 +272,12 @@ internal sealed class TerrainParts(IntPtr device, IntPtr context) : IDisposable
         if (_rocksView != IntPtr.Zero && kinds.SequenceEqual(_rockKinds)) return;
 
         D3D11.Release(ref _rocksView);
-        _rocksView = CreatePictures(device, context, [.. kinds.Take(RockSurface.MostKinds).SelectMany(x => new[] { x.Texture, x.Patches ?? x.Texture })], D3D11.FormatRgba8Screen);
+        _rocksView = CreatePictures(device, context, [.. PicturesOf(kinds)], D3D11.FormatRgba8Screen);
         _rockKinds = kinds;
     }
+
+    // two for every kind, as the shader wants them
+    public static IEnumerable<TerrainImage> PicturesOf(IReadOnlyList<RockTexture> kinds) => kinds.Take(RockSurface.MostKinds).SelectMany(x => new[] { x.Texture, x.Patches ?? x.Texture });
 
     // pictures kept as one array with their smaller copies, all brought to the size of the biggest. The shader only takes an
     // array, so there are always at least two
@@ -302,7 +305,7 @@ internal sealed class TerrainParts(IntPtr device, IntPtr context) : IDisposable
     }
 
     // a picture that repeats, stretched to a size
-    private static byte[] Sized(TerrainImage picture, int width, int height)
+    public static byte[] Sized(TerrainImage picture, int width, int height)
     {
         if (picture.Width == width && picture.Height == height) return picture.Pixels;
 

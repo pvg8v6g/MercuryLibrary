@@ -84,6 +84,8 @@ The version before 10.0.0 was 1.0.46. Nothing was left out in between, only the 
 - 10.4.0
   - `Scene` with a `SceneCamera`, a `SceneSun`, and lists of `SceneLand`, `SceneModel` and `SceneEffect`. `ScenePicture` shows one in a `GameCanvasView`; `SceneRenderer` draws one into a `CanvasRenderTarget` of yours. `LoadedModel.LoadAsync` reads a model with its pictures.
   - `EffekseerBridge.dll` can draw effects with a 3D camera and a shared depth. Effects on a flat canvas draw as before.
+  - Effects fade out just before the ground or a wall they cut into, so they don't end in a straight line (`SceneEffect.Softness`).
+  - A scene can hold as many lands as a world has maps, each with its own rock at full sharpness: only the blocks in view are drawn, and what's within 30 tiles of the view is made ready on other threads, models as well.
   - `MercuryLibrary.SceneComponents` is new. `ModelFile` is a 3D model: its `Points`, `Corners`, `Parts` with their pictures, and `Bones`. `MotionFile` is one motion, 30 pictures a second. Both have `Load`, `Read`, `Save` and `Write`, and refuse a file that's damaged, of another kind or newer than the library with an `InvalidDataException` that says why.
   - `MotionFile.Fit(bones)` puts a motion on another skeleton with the same bone names, also when its bones are longer or turned differently at rest.
 - 10.3.0

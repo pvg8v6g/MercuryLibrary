@@ -76,13 +76,13 @@ internal static partial class EffekseerNative
         int screenParts, float scale, int[]? hidden, int hiddenCount);
 
     [LibraryImport(Dll, EntryPoint = "efk_begin_scene")]
-    public static partial int BeginScene(IntPtr context, IntPtr target, IntPtr depth, IntPtr picture, int width, int height);
+    public static partial int BeginScene(IntPtr context, IntPtr target, IntPtr depth, IntPtr picture, IntPtr seenDepth, int width, int height);
 
     [LibraryImport(Dll, EntryPoint = "efk_set_place")]
     public static partial void SetPlace(IntPtr context, int handle, ReadOnlySpan<float> place);
 
     [LibraryImport(Dll, EntryPoint = "efk_draw_scene")]
-    public static partial void DrawScene(IntPtr context, int handle, ReadOnlySpan<float> view, ReadOnlySpan<float> projection, int isOnTop, int showScreenParts, int[]? hidden, int hiddenCount);
+    public static partial void DrawScene(IntPtr context, int handle, ReadOnlySpan<float> view, ReadOnlySpan<float> projection, int isOnTop, int showScreenParts, float fade, int fadesAll, int[]? hidden, int hiddenCount);
 
     [LibraryImport(Dll, EntryPoint = "efk_end")]
     public static partial void End(IntPtr context);

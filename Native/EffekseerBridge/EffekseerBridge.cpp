@@ -14,6 +14,7 @@
 #include <Effekseer.h>
 #include <Effekseer/Effekseer.EffectNode.h>
 #include <Effekseer/Effekseer.EffectNodeRing.h>
+#include <Effekseer/Effekseer.EffectNodeSprite.h>
 #include <EffekseerRendererDX11.h>
 
 #define EFK_API extern "C" __declspec(dllexport)
@@ -74,6 +75,10 @@ struct Context
 	ID3D11ShaderResourceView* backgroundView = nullptr;
 	Effekseer::Backend::TextureRef backgroundRef;
 	D3D11_TEXTURE2D_DESC backgroundDesc{};
+
+	// what stands in the scene by depth, for parts to fade out into. Only while a scene is drawn
+	Effekseer::Backend::TextureRef sceneDepth;
+	ID3D11ShaderResourceView* sceneDepthView = nullptr;
 
 	// the caller's state, put back after drawing
 	ID3D11RenderTargetView* savedTargets[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT]{};
@@ -157,6 +162,37 @@ void ShowParts(Parts& parts, const std::vector<bool>& hidden, bool screen, bool 
 	{
 		parts.all[i]->IsRendered = !hidden[i] && (parts.isScreen[i] ? screen : other);
 	}
+}
+
+bool TurnsToCamera(Effekseer::EffectNodeImplemented* part)
+{
+	using T = Effekseer::EffectNodeType;
+	if (part->GetType() == T::Sprite) return static_cast<Effekseer::EffectNodeSprite*>(part)->Billboard != Effekseer::BillboardType::Fixed;
+	if (part->GetType() == T::Ring) return static_cast<Effekseer::EffectNodeRing*>(part)->Billboard != Effekseer::BillboardType::Fixed;
+	return false;
+}
+
+// fades a flat part out over this distance (in the effect's units) before what it cuts into, so there's no straight edge
+// where it does. Only parts that turn to the camera, unless it's all of them: a circle on the ground is always that near.
+// Those made with a fade of their own keep it. Returns what to hand to HardenParts afterwards
+std::vector<Effekseer::EffectNodeImplemented*> SoftenParts(Parts& parts, float distance, bool all)
+{
+	std::vector<Effekseer::EffectNodeImplemented*> softened;
+	for (auto part : parts.all)
+	{
+		auto type = part->GetType();
+		auto& basic = part->RendererCommon.BasicParameter;
+		if (basic.SoftParticleDistanceFar != 0.0f || basic.SoftParticleDistanceNear != 0.0f || basic.SoftParticleDistanceNearOffset != 0.0f) continue;
+		if (!TurnsToCamera(part) && !(all && (type == Effekseer::EffectNodeType::Sprite || type == Effekseer::EffectNodeType::Ring))) continue;
+		basic.SoftParticleDistanceFar = distance;
+		softened.push_back(part);
+	}
+	return softened;
+}
+
+void HardenParts(const std::vector<Effekseer::EffectNodeImplemented*>& softened)
+{
+	for (auto part : softened) part->RendererCommon.BasicParameter.SoftParticleDistanceFar = 0.0f;
 }
 
 void ShowAllParts(Parts& parts)
@@ -267,6 +303,7 @@ EFK_API void efk_destroy(void* ctx)
 	c->effects.clear();
 	c->parts.clear();
 	ReleaseBackground(c);
+	c->sceneDepth.Reset();
 	Release(c->targetView);
 	c->manager.Reset();
 	c->renderer.Reset();
@@ -557,8 +594,9 @@ EFK_API void efk_draw(void* ctx, int handle, float x, float y, int mirror, float
 
 // starts drawing into a 3D scene: target and depth are views (ID3D11RenderTargetView*, ID3D11DepthStencilView*) of the
 // same size that may be multisampled. Effects are hidden by what stands nearer in depth. picture is the scene so far as
-// an ID3D11Texture2D* that isn't multisampled, and becomes the background distortion effects bend; null for none
-EFK_API int efk_begin_scene(void* ctx, void* target, void* depth, void* picture, int width, int height)
+// an ID3D11Texture2D* that isn't multisampled, and becomes the background distortion effects bend; null for none.
+// seenDepth is a view (ID3D11ShaderResourceView*) of a plain copy of the depth, for parts to fade out into; null for none
+EFK_API int efk_begin_scene(void* ctx, void* target, void* depth, void* picture, void* seenDepth, int width, int height)
 {
 	auto c = static_cast<Context*>(ctx);
 	if (!c || !target || width <= 0 || height <= 0) return 0;
@@ -582,6 +620,13 @@ EFK_API int efk_begin_scene(void* ctx, void* target, void* depth, void* picture,
 			c->context->CopyResource(c->background, texture);
 			static_cast<EffekseerRenderer::Renderer*>(c->renderer.Get())->SetBackground(c->backgroundRef);
 		}
+	}
+
+	auto seen = static_cast<ID3D11ShaderResourceView*>(seenDepth);
+	if (seen != c->sceneDepthView || (seen && c->sceneDepth == nullptr))
+	{
+		c->sceneDepth = seen ? EffekseerRendererDX11::CreateTexture(c->graphicsDevice, seen, nullptr, nullptr) : nullptr;
+		c->sceneDepthView = seen;
 	}
 
 	c->context->OMSetRenderTargets(1, &c->targetView, static_cast<ID3D11DepthStencilView*>(depth));
@@ -608,7 +653,9 @@ EFK_API void efk_set_place(void* ctx, int handle, const float* place)
 // draws one effect between efk_begin_scene and efk_end. view takes the effect's axes to the camera's, which looks along
 // -z, without scaling; projection does the rest. Both are 16 numbers, for points written as rows. isOnTop draws it over
 // everything, whatever stands nearer. hidden is as in efk_draw. showScreenParts draws the screen-wide parts across the
-// whole picture, over the scene and under the rest of the effect; otherwise they're left out
+// whole picture, over the scene and under the rest of the effect; otherwise they're left out. fade is how far (in the
+// effect's units) before something behind them its parts start to fade out, 0 for not at all, and fadesAll says all its
+// flat parts do and not only those that turn to the camera
 static void DrawWith(Context* c, int handle, const Effekseer::Matrix44& camera, const Effekseer::Matrix44& lens)
 {
 	c->renderer->SetTime(c->time);
@@ -624,7 +671,7 @@ static void DrawWith(Context* c, int handle, const Effekseer::Matrix44& camera, 
 }
 
 EFK_API void efk_draw_scene(void* ctx, int handle, const float* view, const float* projection, int isOnTop, int showScreenParts,
-							const int* hidden, int hiddenCount)
+							float fade, int fadesAll, const int* hidden, int hiddenCount)
 {
 	auto c = static_cast<Context*>(ctx);
 	if (!c || !c->targetView || !view || !projection || !c->manager->Exists(handle)) return;
@@ -679,7 +726,26 @@ EFK_API void efk_draw_scene(void* ctx, int handle, const float* view, const floa
 		c->context->OMSetRenderTargets(1, &c->targetView, nullptr);
 	}
 
+	// how the depth's numbers become distances from the camera
+	EffekseerRenderer::DepthReconstructionParameter back;
+	back.ProjectionMatrix33 = lens.Values[2][2];
+	back.ProjectionMatrix43 = lens.Values[2][3];
+	back.ProjectionMatrix34 = lens.Values[3][2];
+	back.ProjectionMatrix44 = lens.Values[3][3];
+	auto fades = hasParts && fade > 0.0f && !isOnTop && c->sceneDepth != nullptr;
+	std::vector<Effekseer::EffectNodeImplemented*> softened;
+	if (fades)
+	{
+		softened = SoftenParts(found->second, fade / std::max(0.0001f, effect->GetMaginification()), fadesAll != 0);
+		c->renderer->SetDepth(c->sceneDepth, back);
+	}
+
 	DrawWith(c, handle, camera, lens);
+	if (fades)
+	{
+		c->renderer->SetDepth(nullptr, {});
+		HardenParts(softened);
+	}
 
 	if (isOnTop)
 	{

@@ -15,7 +15,9 @@ internal static unsafe class D3D11
     public const uint FormatFloat4 = 2;
     public const uint FormatFloat3 = 6;
     public const uint FormatFloat2 = 16;
+    public const uint FormatDepth32Stencil8Any = 19;
     public const uint FormatDepth32Stencil8 = 20;
+    public const uint FormatDepth32Seen = 21;
     public const uint FormatRgba8 = 28;
     public const uint FormatRgba8Screen = 29;
     public const uint FormatBytes4 = 30;
@@ -184,9 +186,9 @@ internal static unsafe class D3D11
     }
 
     // a view that reads a typeless texture as some format
-    public static IntPtr CreateShaderResourceView(IntPtr device, IntPtr resource, uint format)
+    public static IntPtr CreateShaderResourceView(IntPtr device, IntPtr resource, uint format, bool isSampled = false)
     {
-        var desc = new ViewDesc { Format = format, Dimension = 4, Count = 1 };
+        var desc = new ViewDesc { Format = format, Dimension = isSampled ? 6u : 4, Count = 1 };
         IntPtr result;
         Check(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, void*, IntPtr*, int>) Method(device, 7))(device, resource, &desc, &result));
         return result;
@@ -200,10 +202,10 @@ internal static unsafe class D3D11
         return result;
     }
 
-    public static IntPtr CreateDepthView(IntPtr device, IntPtr resource, uint format)
+    public static IntPtr CreateDepthView(IntPtr device, IntPtr resource, uint format, bool isSampled = false)
     {
         // the third number is the view's flags here, which are left at none
-        var desc = new ViewDesc { Format = format, Dimension = 3 };
+        var desc = new ViewDesc { Format = format, Dimension = isSampled ? 5u : 3 };
         IntPtr result;
         Check(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, void*, IntPtr*, int>) Method(device, 10))(device, resource, &desc, &result));
         return result;
@@ -273,6 +275,30 @@ internal static unsafe class D3D11
         IntPtr result;
         Check(((delegate* unmanaged[Stdcall]<IntPtr, TextureDesc*, SubresourceData*, IntPtr*, int>) Method(device, 5))(device, &desc, null, &result));
         return result;
+    }
+
+    // one that's filled as it's made, every picture with its smaller copies, biggest first. It works on any thread
+    public static IntPtr CreateTexture(IntPtr device, TextureDesc desc, IReadOnlyList<(byte[] Pixels, uint RowPitch)> levels)
+    {
+        var handles = new GCHandle[levels.Count];
+        var parts = stackalloc SubresourceData[levels.Count];
+        try
+        {
+            for (var i = 0; i < levels.Count; i++)
+            {
+                handles[i] = GCHandle.Alloc(levels[i].Pixels, GCHandleType.Pinned);
+                parts[i] = new SubresourceData { Data = (void*) handles[i].AddrOfPinnedObject(), RowPitch = levels[i].RowPitch };
+            }
+
+            IntPtr result;
+            Check(((delegate* unmanaged[Stdcall]<IntPtr, TextureDesc*, SubresourceData*, IntPtr*, int>) Method(device, 5))(device, &desc, parts, &result));
+            return result;
+        }
+        finally
+        {
+            foreach (var handle in handles)
+                if (handle.IsAllocated) handle.Free();
+        }
     }
 
     public static IntPtr CreateShaderResourceView(IntPtr device, IntPtr resource) => CreateView(device, resource, 7);

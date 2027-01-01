@@ -97,7 +97,8 @@ internal static class OldModels
 
     public static Matrix4x4 Inverse(Matrix4x4 matrix) => Matrix4x4.Invert(matrix, out var inverse) ? inverse : throw new InvalidDataException("A bone is squashed flat.");
 
-    // the old files don't say what hangs on what, but these skeletons all have the same names. Anything else is hair
+    // the old files don't say what hangs on what, but these skeletons all have the same names. Anything else is put on
+    // the head, which is wrong for the tips of some shoes: only these files' own motions fit them, an imported model has its real ones
     private static string ParentOf(string name, string[] names)
     {
         var at = name.IndexOf(':') + 1;

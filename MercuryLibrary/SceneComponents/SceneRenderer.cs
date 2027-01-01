@@ -21,6 +21,11 @@ public sealed class SceneRenderer : IDisposable
     // what hasn't been in the scene for this many frames is given back
     private const long Kept = 1800;
 
+    private const int MostMaking = 2;
+
+    // how many tiles out of view land is kept ready
+    private const float KeptLand = 30;
+
     // the marks in the stencil: nobody gets a line for being behind something marked as thin, or behind the body itself
     private const uint Solid = 0;
     private const uint Marked = 1;
@@ -53,6 +58,44 @@ public sealed class SceneRenderer : IDisposable
     // props drawn in one go: how many there are for the sun and for the camera, one after the other in the copies
     private readonly record struct Group(LoadedModel Model, IReadOnlyCollection<string> HiddenParts, bool IsThin, uint First, uint ForSun, uint ForEye);
 
+    // a land on the graphics card. Its shape is made on another thread, before it comes into view if there's time
+    private sealed class LandParts(IntPtr device) : IDisposable
+    {
+        private LandShape? _shape;
+        private Task<LandShape>? _making;
+        private TerrainHeights? _wanted;
+
+        public bool IsMaking => _making is { IsCompleted: false };
+
+        // the shape it has now. One that's needed is waited for the first time; a change shows when it's done
+        public LandShape? Shape(TerrainHeights heights, bool isNeeded)
+        {
+            if (_making is null && !ReferenceEquals(_wanted, heights))
+            {
+                _wanted = heights;
+                _making = Task.Run(() => new LandShape(device, heights));
+            }
+
+            if (_making is not null && (_making.IsCompleted || (isNeeded && _shape is null)))
+            {
+                var made = _making.GetAwaiter().GetResult();
+                _shape?.Dispose();
+                (_shape, _making) = (made, null);
+            }
+
+            return _shape;
+        }
+
+        // the device has to outlive what's being made on it
+        public void Dispose()
+        {
+            if (_making is not null) _making.GetAwaiter().GetResult().Dispose();
+            _making = null;
+            _shape?.Dispose();
+            _shape = null;
+        }
+    }
+
     #endregion
 
     #region Fields
@@ -62,7 +105,7 @@ public sealed class SceneRenderer : IDisposable
 
     private IntPtr _bodyLayout, _propLayout, _landLayout;
     private IntPtr _bodyVertex, _bodySun, _bodyLine, _bodyHidden, _bodyHiddenLine, _bodyHiddenEdge, _propVertex, _propSun, _propLine, _landVertex, _landSun;
-    private IntPtr _modelPixel, _modelSunPixel, _linePixel, _hiddenLinePixel, _hiddenEdgePixel, _landPixel;
+    private IntPtr _modelPixel, _modelSunPixel, _linePixel, _hiddenLinePixel, _hiddenEdgePixel, _landPixel, _coverVertex, _depthPixel;
     private IntPtr _frameNumbers, _partNumbers, _landNumbers, _laidNumbers;
     private IntPtr _front, _back, _both;
     private IntPtr _deep, _hidden, _aroundHidden;
@@ -71,15 +114,15 @@ public sealed class SceneRenderer : IDisposable
     private IntPtr _sunDepth, _sunView, _sunSeen;
 
     private uint _width, _height, _samples;
-    private IntPtr _color, _colorView, _plainView, _depth, _depthView, _flat;
+    private IntPtr _color, _colorView, _plainView, _depth, _depthView, _depthSeen, _flat, _far, _farView, _farSeen;
 
     private IntPtr _copies;
     private int _copyRoom;
-    private IntPtr _white, _even;
+    private IntPtr _white, _even, _whites;
     private readonly Dictionary<LoadedModel, ModelParts> _models = [];
-    private readonly Dictionary<TerrainImage, IntPtr> _pictures = [];
+    private ScenePictures? _pictures;
     private readonly Dictionary<SceneModel, IntPtr> _bodies = [];
-    private readonly Dictionary<SceneLand, TerrainParts> _lands = [];
+    private readonly Dictionary<SceneLand, LandParts> _lands = [];
     private readonly EffekseerRenderer _effects = new();
     private long _frame;
 
@@ -151,7 +194,8 @@ public sealed class SceneRenderer : IDisposable
         SceneModel[] forEye = [.. bodies.Where(x => Sees(eyeSees, x))];
         foreach (var body in forSun.Union(forEye)) Pose(body);
 
-        foreach (var gone in _lands.Keys.Except(lands).ToArray())
+        // land near the view stays on the graphics card, the rest of a big world doesn't
+        foreach (var gone in _lands.Keys.Except(lands.Where(x => eyeSees.Sees(x, KeptLand))).ToArray())
         {
             _lands[gone].Dispose();
             _lands.Remove(gone);
@@ -168,6 +212,7 @@ public sealed class SceneRenderer : IDisposable
             }
         }
 
+        Ready(lands, scene.Models.Now, eyeSees);
         D3D11.Update<Frame>(_context, _frameNumbers, [frame]);
         D3D11.SetConstants(_context, 1, _frameNumbers);
         D3D11.SetSampler(_context, 8, _shadow);
@@ -180,7 +225,7 @@ public sealed class SceneRenderer : IDisposable
         D3D11.SetDepthState(_context, _deep, Solid);
         if (sun.HasShadows)
         {
-            DrawLands(lands, true);
+            DrawLands([.. lands.Where(x => sunSees.Sees(x, 0))], true, sunSees);
             D3D11.SetRasterizer(_context, _both);
             foreach (var body in forSun) DrawBody(body, _bodySun, IntPtr.Zero, true);
             foreach (var group in groups) DrawProps(group, _propSun, IntPtr.Zero, true);
@@ -191,7 +236,8 @@ public sealed class SceneRenderer : IDisposable
         D3D11.ClearColor(_context, _colorView, Linear(scene.Sky));
         D3D11.ClearDepth(_context, _depthView);
         D3D11.SetPicture(_context, 8, _sunSeen);
-        DrawLands(lands, false);
+        SceneLand[] seen = [.. lands.Where(x => eyeSees.Sees(x, 0))];
+        DrawLands(seen, false, eyeSees);
         foreach (var group in groups)
         {
             D3D11.SetDepthState(_context, _deep, group.IsThin ? Marked : Solid);
@@ -218,7 +264,7 @@ public sealed class SceneRenderer : IDisposable
 
         DrawEffects(scene, camera, aspect);
         D3D11.Resolve(_context, _flat, _color, D3D11.FormatBgra8Screen);
-        if (_frame % 600 == 0) GiveBack();
+        if (_frame % 120 == 0) GiveBack();
     }
 
     // the sun's picture covers everything in view, and moves in whole pixels so that the shadows' edges stay still
@@ -241,7 +287,51 @@ public sealed class SceneRenderer : IDisposable
 
     #region Land
 
-    private void DrawLands(SceneLand[] lands, bool isForSun)
+    // what's near the view is made on other threads before it's seen
+    private void Ready(SceneLand[] lands, SceneModel[] models, Sight eye)
+    {
+        _pictures!.Frame = _frame;
+        foreach (var land in lands.Where(x => eye.Sees(x, KeptLand)))
+        {
+            // a few at a time, or they'd take the graphics card from the picture that's being drawn
+            if (_lands.Values.Count(x => x.IsMaking) + _pictures.Unfinished > MostMaking && !_lands.ContainsKey(land)) continue;
+
+            _ = PartsOf(land).Shape(land.Heights!, false);
+            if (land.Ground is { } ground) _ = _pictures.Ready(ground, false);
+            if (land.Detail is { } detail) _ = _pictures.Ready(detail.Picture, false);
+            if (land.Rock is not { } rock) continue;
+
+            _ = _pictures.Ready(rock.Cover, false);
+            if (rock.Shares.Count > 0) _ = _pictures.ReadyShares(rock.Shares);
+            if (rock.Kinds.Count > 0) _ = _pictures.ReadyRocks(rock.Kinds);
+        }
+
+        foreach (var model in models.Where(x => eye.Sees(x.At, KeptLand)).Select(x => x.Model).Distinct())
+        foreach (var part in PartsOf(model).Parts)
+        {
+            if (model.Pictures.GetValueOrDefault(part.Colours) is { } colours) _ = _pictures.Ready(colours, true);
+            if (model.Pictures.GetValueOrDefault(part.Bumps) is { } bumps) _ = _pictures.Ready(bumps, false);
+        }
+    }
+
+    private LandParts PartsOf(SceneLand land)
+    {
+        if (!_lands.TryGetValue(land, out var parts)) _lands[land] = parts = new LandParts(_device);
+        return parts;
+    }
+
+    private void SetPictures(SceneLand land)
+    {
+        var rock = land.Rock;
+        D3D11.SetTexture(_context, 0, PictureOf(land.Ground, false, _white), _clamp);
+        D3D11.SetTexture(_context, 1, _white, _clamp);
+        D3D11.SetTexture(_context, 2, PictureOf(land.Detail?.Picture, false, _white), _clamp);
+        D3D11.SetTexture(_context, 3, PictureOf(rock?.Cover, false, _white), _clamp);
+        D3D11.SetTexture(_context, 4, rock is { Shares.Count: > 0 } ? _pictures!.OfShares(rock.Shares) : _whites, _clamp);
+        D3D11.SetTexture(_context, 5, rock is { Kinds.Count: > 0 } ? _pictures!.OfRocks(rock.Kinds) : _whites, _wrap);
+    }
+
+    private void DrawLands(SceneLand[] lands, bool isForSun, Sight sight)
     {
         if (lands.Length == 0) return;
 
@@ -253,20 +343,23 @@ public sealed class SceneRenderer : IDisposable
         D3D11.SetConstants(_context, 4, _laidNumbers);
         foreach (var land in lands)
         {
-            if (!_lands.TryGetValue(land, out var parts)) _lands[land] = parts = new TerrainParts(_device, _context);
-            var heights = land.Heights!;
-            parts.Ensure(heights, land.Ground, null, land.Detail?.Picture, land.Rock);
-            if (!parts.HasLand) continue;
+            var parts = PartsOf(land);
+            var shape = parts.Shape(land.Heights!, true)!;
+            var heights = shape.Heights;
 
             D3D11.Update<Laid>(_context, _laidNumbers, [new Laid(land.At, 1 / land.PixelsPerTile)]);
             if (isForSun)
             {
-                parts.DrawShape();
+                shape.Draw(_context, IsSeen);
                 continue;
             }
 
             D3D11.Update(_context, _landNumbers, [TerrainParts.ConstantsFor(heights, new TerrainFrame(0, 0, 96, heights, land.Ground, 0, land.Shading, default, default, null, default, land.IsGroundTilted, land.Rock, land.Detail, true))]);
-            parts.Draw(_clamp, _wrap, false);
+            SetPictures(land);
+            shape.Draw(_context, IsSeen);
+            continue;
+
+            bool IsSeen(Vector3 low, Vector3 high) => sight.Sees(land.At + (new Vector3(low.X, -high.Z, low.Y) / land.PixelsPerTile), land.At + (new Vector3(high.X, -low.Z, high.Y) / land.PixelsPerTile), 0);
         }
     }
 
@@ -282,6 +375,21 @@ public sealed class SceneRenderer : IDisposable
 
         public bool Sees(Vector3 middle, float reach) =>
             Plane.DotCoordinate(_left, middle) > -reach && Plane.DotCoordinate(_right, middle) > -reach && Plane.DotCoordinate(_low, middle) > -reach && Plane.DotCoordinate(_high, middle) > -reach;
+
+        // whether any of a land is within this many tiles of what's seen
+        public bool Sees(SceneLand land, float away)
+        {
+            var (low, high) = land.Box;
+            return Sees(low, high, away);
+        }
+
+        public bool Sees(Vector3 low, Vector3 high, float away)
+        {
+            return IsIn(_left) && IsIn(_right) && IsIn(_low) && IsIn(_high);
+
+            // the corner of its box that lies furthest to the inside
+            bool IsIn(Plane side) => Plane.DotCoordinate(side, new Vector3(side.Normal.X > 0 ? high.X : low.X, side.Normal.Y > 0 ? high.Y : low.Y, side.Normal.Z > 0 ? high.Z : low.Z)) > -away;
+        }
 
         private static Plane Side(Matrix4x4 m, float x, float y, float z, float w) => Plane.Normalize(new Plane(m.M14 + x, m.M24 + y, m.M34 + z, m.M44 + w));
     }
@@ -326,10 +434,9 @@ public sealed class SceneRenderer : IDisposable
         var count = isForSun ? group.ForSun : group.ForEye;
         if (count == 0) return;
 
-        var model = PartsOf(group.Model);
         D3D11.SetLayout(_context, _propLayout);
         D3D11.SetPoints(_context, 1, _copies, (uint) Marshal.SizeOf<Copy>());
-        DrawParts(model, group.HiddenParts, vertex, pixel, isForSun, Vector3.One, x => D3D11.DrawCopies(_context, (uint) x.CornerCount, (uint) x.FirstCorner, count, isForSun ? group.First : group.First + group.ForSun));
+        DrawParts(group.Model, group.HiddenParts, vertex, pixel, isForSun, Vector3.One, x => D3D11.DrawCopies(_context, (uint) x.CornerCount, (uint) x.FirstCorner, count, isForSun ? group.First : group.First + group.ForSun));
     }
 
     // as it's seen, with the line around it
@@ -348,24 +455,25 @@ public sealed class SceneRenderer : IDisposable
     {
         D3D11.SetLayout(_context, _bodyLayout);
         D3D11.SetConstants(_context, 2, _bodies[body]);
-        DrawParts(PartsOf(body.Model), body.HiddenParts, vertex, pixel, isForSun, body.Tint, x => D3D11.DrawIndexed(_context, (uint) x.CornerCount, (uint) x.FirstCorner));
+        DrawParts(body.Model, body.HiddenParts, vertex, pixel, isForSun, body.Tint, x => D3D11.DrawIndexed(_context, (uint) x.CornerCount, (uint) x.FirstCorner));
     }
 
-    private void DrawParts(ModelParts model, IReadOnlyCollection<string> hidden, IntPtr vertex, IntPtr pixel, bool isForSun, Vector3 tint, Action<ModelPart> draw)
+    private void DrawParts(LoadedModel model, IReadOnlyCollection<string> hidden, IntPtr vertex, IntPtr pixel, bool isForSun, Vector3 tint, Action<ModelPart> draw)
     {
-        model.Set(_context);
+        var parts = PartsOf(model);
+        parts.Set(_context);
         D3D11.SetSampler(_context, 0, _wrap);
         D3D11.SetConstants(_context, 3, _partNumbers);
-        foreach (var part in model.Parts)
+        foreach (var part in parts.Parts)
         {
-            if (hidden.Count > 0 && hidden.Contains(part.Made.Name)) continue;
+            if (hidden.Count > 0 && hidden.Contains(part.Name)) continue;
 
-            D3D11.Update<PartNumbers>(_context, _partNumbers, [new PartNumbers(part.Made.Colour * new Vector4(tint, 1), part.Made.HasHoles ? 0.5f : -1, default)]);
-            D3D11.SetShaders(_context, vertex, isForSun && part.Made.HasHoles ? _modelSunPixel : pixel);
-            D3D11.SetPicture(_context, 0, part.Colours);
-            D3D11.SetPicture(_context, 1, part.Bumps);
-            if (pixel == _modelPixel) D3D11.SetRasterizer(_context, part.Made.IsTwoSided ? _both : _front);
-            draw(part.Made);
+            D3D11.Update<PartNumbers>(_context, _partNumbers, [new PartNumbers(part.Colour * new Vector4(tint, 1), part.HasHoles ? 0.5f : -1, default)]);
+            D3D11.SetShaders(_context, vertex, isForSun && part.HasHoles ? _modelSunPixel : pixel);
+            D3D11.SetPicture(_context, 0, PictureOf(model.Pictures.GetValueOrDefault(part.Colours), true, _white));
+            D3D11.SetPicture(_context, 1, PictureOf(model.Pictures.GetValueOrDefault(part.Bumps), false, _even));
+            if (pixel == _modelPixel) D3D11.SetRasterizer(_context, part.IsTwoSided ? _both : _front);
+            draw(part);
         }
     }
 
@@ -379,18 +487,12 @@ public sealed class SceneRenderer : IDisposable
 
     private ModelParts PartsOf(LoadedModel model)
     {
-        if (!_models.TryGetValue(model, out var parts)) _models[model] = parts = new ModelParts(_device, model, PictureOf);
+        if (!_models.TryGetValue(model, out var parts)) _models[model] = parts = new ModelParts(_device, model);
         parts.Used = _frame;
         return parts;
     }
 
-    private IntPtr PictureOf(TerrainImage? picture, bool isColour)
-    {
-        if (picture is null) return isColour ? _white : _even;
-
-        if (!_pictures.TryGetValue(picture, out var view)) _pictures[picture] = view = TerrainParts.CreatePicture(_device, _context, picture, isColour ? D3D11.FormatRgba8Screen : D3D11.FormatRgba8);
-        return view;
-    }
+    private IntPtr PictureOf(TerrainImage? picture, bool isLight, IntPtr without) => picture is null ? without : _pictures!.Of(picture, isLight);
 
     // what hasn't been drawn for a while
     private void GiveBack()
@@ -401,13 +503,7 @@ public sealed class SceneRenderer : IDisposable
             _models.Remove(model);
         }
 
-        var used = _models.Keys.SelectMany(x => x.Pictures.Values).ToHashSet();
-        foreach (var picture in _pictures.Keys.Where(x => !used.Contains(x)).ToArray())
-        {
-            var view = _pictures[picture];
-            D3D11.Release(ref view);
-            _pictures.Remove(picture);
-        }
+        _pictures!.GiveBack(Kept);
     }
 
     #endregion
@@ -422,7 +518,16 @@ public sealed class SceneRenderer : IDisposable
         // what's drawn so far is what distorting effects bend. Their colours are added up as they look on the screen, as
         // on a flat canvas
         D3D11.Resolve(_context, _flat, _color, D3D11.FormatBgra8Screen);
-        _effects.DrawScene(_canvasDevice!, effects, camera, aspect, _plainView, _depthView, _flat, (int) _width, (int) _height);
+
+        // and the depth as a plain picture is what they fade out into
+        D3D11.SetTarget(_context, _farView, IntPtr.Zero, _width, _height);
+        D3D11.SetLayout(_context, IntPtr.Zero);
+        D3D11.SetShaders(_context, _coverVertex, _depthPixel);
+        D3D11.SetRasterizer(_context, _both);
+        D3D11.SetPicture(_context, 0, _depthSeen);
+        D3D11.DrawCopies(_context, 3, 0, 1);
+        D3D11.SetPicture(_context, 0, IntPtr.Zero);
+        _effects.DrawScene(_canvasDevice!, effects, camera, aspect, _plainView, _depthView, _flat, _farSeen, (int) _width, (int) _height);
     }
 
     #endregion
@@ -455,6 +560,7 @@ public sealed class SceneRenderer : IDisposable
         (_propSun, _propLine, _landSun) = (Only("PropSunVertex"), Only("PropLineVertex"), Only("LandSunVertex"));
         (_modelPixel, _modelSunPixel, _linePixel) = (Pixel("ModelPixel"), Pixel("ModelSunPixel"), Pixel("LinePixel"));
         (_hiddenLinePixel, _hiddenEdgePixel, _landPixel) = (Pixel("HiddenLinePixel"), Pixel("HiddenEdgePixel"), Pixel("LandPixel"));
+        (_coverVertex, _depthPixel) = (Only("CoverVertex"), Pixel("DepthPixel"));
 
         _frameNumbers = Numbers<Frame>();
         _partNumbers = Numbers<PartNumbers>();
@@ -471,6 +577,8 @@ public sealed class SceneRenderer : IDisposable
         _sunView = D3D11.CreateDepthView(_device, _sunDepth, D3D11.FormatDepth32);
         _sunSeen = D3D11.CreateShaderResourceView(_device, _sunDepth, D3D11.FormatFloat1);
         _white = TerrainParts.CreatePicture(_device, _context, null);
+        _whites = TerrainParts.CreatePictures(_device, _context, [], D3D11.FormatRgba8);
+        _pictures = new ScenePictures(_device);
         _even = TerrainParts.CreatePicture(_device, _context, new TerrainImage(1, 1, [128, 128, 255, 255]));
         return;
 
@@ -499,14 +607,22 @@ public sealed class SceneRenderer : IDisposable
         _color = D3D11.CreateTexture(_device, desc);
         _colorView = D3D11.CreateRenderTargetView(_device, _color, D3D11.FormatBgra8Screen, true);
         _plainView = D3D11.CreateRenderTargetView(_device, _color, D3D11.FormatBgra8, true);
-        _depth = D3D11.CreateTexture(_device, desc with { Format = D3D11.FormatDepth32Stencil8, BindFlags = D3D11.BindDepth });
-        _depthView = D3D11.CreateDepthView(_device, _depth);
+        _depth = D3D11.CreateTexture(_device, desc with { Format = D3D11.FormatDepth32Stencil8Any, BindFlags = D3D11.BindDepth | D3D11.BindShaderResource });
+        _depthView = D3D11.CreateDepthView(_device, _depth, D3D11.FormatDepth32Stencil8, true);
+        _depthSeen = D3D11.CreateShaderResourceView(_device, _depth, D3D11.FormatDepth32Seen, true);
+        _far = D3D11.CreateTexture(_device, desc with { SampleCount = 1, Format = D3D11.FormatFloat1, BindFlags = D3D11.BindRenderTarget | D3D11.BindShaderResource });
+        _farView = D3D11.CreateRenderTargetView(_device, _far);
+        _farSeen = D3D11.CreateShaderResourceView(_device, _far);
         _flat = D3D11.CreateTexture(_device, desc with { SampleCount = 1, BindFlags = D3D11.BindRenderTarget | D3D11.BindShaderResource });
     }
 
     private void ReleasePicture()
     {
+        D3D11.Release(ref _farSeen);
+        D3D11.Release(ref _farView);
+        D3D11.Release(ref _far);
         D3D11.Release(ref _flat);
+        D3D11.Release(ref _depthSeen);
         D3D11.Release(ref _depthView);
         D3D11.Release(ref _depth);
         D3D11.Release(ref _plainView);
@@ -521,18 +637,20 @@ public sealed class SceneRenderer : IDisposable
         _lands.Clear();
         foreach (var model in _models.Values) model.Dispose();
         _models.Clear();
-        foreach (var buffer in _bodies.Values.Concat(_pictures.Values))
+        foreach (var buffer in _bodies.Values)
         {
             var one = buffer;
             D3D11.Release(ref one);
         }
 
         _bodies.Clear();
-        _pictures.Clear();
+        _pictures?.Clear();
+        _pictures = null;
         _copyRoom = 0;
         D3D11.Release(ref _copies);
         D3D11.Release(ref _white);
         D3D11.Release(ref _even);
+        D3D11.Release(ref _whites);
         D3D11.Release(ref _sunSeen);
         D3D11.Release(ref _sunView);
         D3D11.Release(ref _sunDepth);
@@ -550,6 +668,8 @@ public sealed class SceneRenderer : IDisposable
         D3D11.Release(ref _landNumbers);
         D3D11.Release(ref _partNumbers);
         D3D11.Release(ref _frameNumbers);
+        D3D11.Release(ref _depthPixel);
+        D3D11.Release(ref _coverVertex);
         D3D11.Release(ref _landPixel);
         D3D11.Release(ref _hiddenEdgePixel);
         D3D11.Release(ref _hiddenLinePixel);

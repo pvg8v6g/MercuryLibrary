@@ -34,6 +34,14 @@ internal static class CheckRun
                     await SceneShots.PropsAsync(game, assets, to);
                     await File.WriteAllTextAsync(report, "Done.");
                     break;
+                // a TerrainView's pictures and effects on a flat canvas
+                case ["--views", var assets, var effects, _]:
+                    await File.WriteAllLinesAsync(report, await ViewShots.RunAsync(assets, effects, to));
+                    break;
+                // land from files that hold a map's heights and rock each
+                case ["--land", var game, var assets, var lands, _]:
+                    await File.WriteAllLinesAsync(report, await LandShots.RunAsync(game, assets, lands, to));
+                    break;
                 default:
                     await File.WriteAllTextAsync(report, $"Nothing known by {string.Join(' ', args)}.");
                     break;

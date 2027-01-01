@@ -119,8 +119,9 @@ internal sealed class EffekseerRenderer : IDisposable
     /// <summary>
     /// Draws effects standing in a 3D scene, hidden by what's nearer in its depth, starting, stopping and loading them as
     /// they ask. Target and depth are views of the same size, and the picture is the scene so far for those that bend it.
+    /// The seen depth is a copy of the depth they can read, to fade out into what they cut.
     /// </summary>
-    public void DrawScene(CanvasDevice device, SceneEffect[] effects, SceneCamera camera, float aspect, IntPtr target, IntPtr depth, IntPtr picture, int width, int height)
+    public void DrawScene(CanvasDevice device, SceneEffect[] effects, SceneCamera camera, float aspect, IntPtr target, IntPtr depth, IntPtr picture, IntPtr seenDepth, int width, int height)
     {
         foreach (var effect in effects) _drawn.Add(effect.Effect);
         if (!EnsureContext(device))
@@ -131,7 +132,7 @@ internal sealed class EffekseerRenderer : IDisposable
 
         using (device.Lock())
         {
-            if (EffekseerNative.BeginScene(_context, target, depth, picture, width, height) == 0) return;
+            if (EffekseerNative.BeginScene(_context, target, depth, picture, seenDepth, width, height) == 0) return;
 
             foreach (var effect in effects)
             {
@@ -158,7 +159,7 @@ internal sealed class EffekseerRenderer : IDisposable
 
                 var hidden = Hidden(sprite, sprite._partCount);
                 EffekseerNative.DrawScene(_context, state.Handle, MemoryMarshal.Cast<Matrix4x4, float>([view]), MemoryMarshal.Cast<Matrix4x4, float>([lens]),
-                    effect.IsOnTop ? 1 : 0, sprite.ScreenParts == EffekseerScreenParts.Hidden ? 0 : 1, hidden, hidden.Length);
+                    effect.IsOnTop ? 1 : 0, sprite.ScreenParts == EffekseerScreenParts.Hidden ? 0 : 1, effect.Softness / size, effect.Stance == SceneEffectStance.FacesCamera ? 1 : 0, hidden, hidden.Length);
             }
 
             EffekseerNative.End(_context);

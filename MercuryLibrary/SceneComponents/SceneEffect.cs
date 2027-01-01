@@ -40,6 +40,9 @@ public sealed class SceneEffect(EffekseerEffect effect)
     /// <summary>How many tiles nearer to the camera it counts as being, so that whoever it's on doesn't cut through it.</summary>
     public float Nearer { get; set; }
 
+    /// <summary>How many tiles before the ground or a wall its flat pictures start to fade out, so they don't end in a straight line there. 0 is not at all.</summary>
+    public float Softness { get; set; } = 0.3f;
+
     /// <summary>Drawn over everything, whatever stands in front of it.</summary>
     public bool IsOnTop { get; set; }
 

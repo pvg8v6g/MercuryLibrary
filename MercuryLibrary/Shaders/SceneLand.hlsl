@@ -1,6 +1,9 @@
 // The land of a 3D scene: what a TerrainView shows (Terrain.hlsl), standing in the world with the sun's shadows on it.
-#include "Terrain.hlsl"
 #include "SceneFrame.hlsli"
+
+// of a cliff seen from behind there's only the lip, a pixel thin, which is ground and not a line of rock
+#define ROCK_SHOWS(normal) smoothstep(-0.15, 0, dot(float3(normal.x, -normal.z, normal.y), ToEye.xyz))
+#include "Terrain.hlsl"
 
 cbuffer Laid : register(b4)
 {
