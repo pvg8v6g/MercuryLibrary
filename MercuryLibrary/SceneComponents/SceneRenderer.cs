@@ -19,6 +19,10 @@ public sealed partial class SceneRenderer : IDisposable
 
     private const uint SunSize = 4096;
 
+    // tiles: the most it sees from side to side, and how deep it is at least, which is what the shaders' small distances are made for
+    private const float MostSunWide = 120;
+    private const float LeastSunDeep = 79;
+
     // what hasn't been in the scene for this many frames is given back
     private const long Kept = 1800;
 
@@ -223,17 +227,17 @@ public sealed partial class SceneRenderer : IDisposable
         var (camera, sun) = (scene.Camera, scene.Sun);
         var aspect = (float) _width / _height;
         var view = camera.ViewLens(aspect);
-        var (sunView, toSun) = SunView(camera, sun, aspect);
+        SceneLand[] lands = [.. scene.Lands.Now.Where(x => x is { IsShown: true, Heights: not null })];
+        var (sunView, toSun, deep) = SunView(camera, sun, aspect, lands, scene.Models.Now);
         var frame = new Frame
         {
-            View = view, Sun = sunView, ToSun = new Vector4(toSun, sun.HasShadows ? Math.Clamp(sun.Strength, 0, 1) : 0), ToEye = new Vector4(camera.ToEye, 0),
+            View = view, Sun = sunView, ToSun = new Vector4(toSun, sun.HasShadows ? Math.Clamp(sun.Strength, 0, 1) : 0), ToEye = new Vector4(camera.ToEye, LeastSunDeep / deep),
             Screen = new Vector4(_width, _height, scene.LineWidth > 0 ? MathF.Max(1, scene.LineWidth * _height / camera.Tall) : 0, scene.Bumpiness),
             InShade = new Vector4(sun.InShade, 1f / SunSize)
         };
 
         // who's where. Whoever's shadow falls into view counts as well
         var (eyeSees, sunSees) = (new Sight(view), new Sight(sunView));
-        SceneLand[] lands = [.. scene.Lands.Now.Where(x => x is { IsShown: true, Heights: not null })];
         List<SceneModel> bodies = [], props = [];
         foreach (var model in scene.Models.Now)
         {
@@ -337,13 +341,48 @@ public sealed partial class SceneRenderer : IDisposable
     }
 
     // the sun's picture covers everything in view, and moves in whole pixels so that the shadows' edges stay still
-    private static (Matrix4x4 View, Vector3 To) SunView(SceneCamera camera, SceneSun sun, float aspect)
+    // as wide and deep as the land in view takes: high and low land is seen from further off than level ground. Its size goes in
+    // steps and it moves by whole pixels, or the shadows would flicker while the camera moves
+    private static (Matrix4x4 View, Vector3 To, float Deep) SunView(SceneCamera camera, SceneSun sun, float aspect, SceneLand[] lands, IReadOnlyList<SceneModel> models)
     {
+        const float sizeStep = 4, deepStep = 8, toCasters = 40, room = 2;
         var to = Vector3.Normalize(sun.To);
-        var wide = Math.Clamp(MathF.Max(camera.Tall * aspect, camera.Tall * 2) + 5, 6, 60);
         var turned = Matrix4x4.CreateLookAt(to, Vector3.Zero, MathF.Abs(to.Z) > 0.999f ? Vector3.UnitY : Vector3.UnitZ);
-        var (middle, pixel) = (Vector3.Transform(camera.Middle, turned), wide / SunSize);
-        return (turned * Matrix4x4.CreateTranslation(-MathF.Round(middle.X / pixel) * pixel, -MathF.Round(middle.Y / pixel) * pixel, -middle.Z - 40) * Matrix4x4.CreateOrthographic(wide, wide, 1, 80), to);
+        var middle = Vector3.Transform(camera.Middle, turned);
+        var least = Math.Clamp(MathF.Max(camera.Tall * aspect, camera.Tall * 2) + 5, 6, 60) / 2;
+        var (low, high) = (middle - new Vector3(least), middle + new Vector3(least));
+        if (sun.HasShadows)
+        {
+            var (eye, step) = (new Sight(camera.ViewLens(aspect)), MathF.Max(1, camera.Tall / 12));
+            foreach (var land in lands.Where(x => eye.Sees(x, 0)))
+            {
+                var (from, until) = land.Box;
+                for (var y = from.Y; y <= until.Y; y += step)
+                for (var x = from.X; x <= until.X; x += step)
+                {
+                    var ground = land.Heights!.GroundAt((x - land.At.X) * land.PixelsPerTile, (land.At.Y - y) * land.PixelsPerTile);
+                    var spot = new Vector3(x, y, land.At.Z + (ground / land.PixelsPerTile));
+                    if (float.IsNaN(ground) || !eye.Sees(spot, step)) continue;
+
+                    Add(spot, room);
+                }
+            }
+
+            foreach (var model in models.Where(x => x is { IsShown: true, Opacity: > 0 } && Sees(eye, x))) Add(Vector3.Transform(model.Model.Middle, model.InWorld), model.Model.Reach * model.Size);
+
+            (low, high) = (Vector3.Max(low, middle - new Vector3(MostSunWide / 2)), Vector3.Min(high, middle + new Vector3(MostSunWide / 2)));
+        }
+
+        var wide = MathF.Ceiling(MathF.Max(high.X - low.X, high.Y - low.Y) / sizeStep) * sizeStep;
+        var deep = MathF.Max(LeastSunDeep, MathF.Ceiling((high.Z - low.Z + toCasters) / deepStep) * deepStep);
+        var (centre, pixel) = ((low + high) / 2, wide / SunSize);
+        return (turned * Matrix4x4.CreateTranslation(-MathF.Round(centre.X / pixel) * pixel, -MathF.Round(centre.Y / pixel) * pixel, -low.Z - deep) * Matrix4x4.CreateOrthographic(wide, wide, 0, deep), to, deep);
+
+        void Add(Vector3 spot, float reach)
+        {
+            spot = Vector3.Transform(spot, turned);
+            (low, high) = (Vector3.Min(low, spot - new Vector3(reach)), Vector3.Max(high, spot + new Vector3(reach)));
+        }
     }
 
     private static Vector4 Linear(Vector4 colour)
