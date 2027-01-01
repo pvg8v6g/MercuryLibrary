@@ -2,6 +2,7 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using MercuryLibrary.Direct3D;
 using MercuryLibrary.Effekseer;
+using MercuryLibrary.ImageComponents;
 using MercuryLibrary.TerrainComponents;
 using Microsoft.Graphics.Canvas;
 
@@ -26,9 +27,12 @@ public sealed class SceneRenderer : IDisposable
     // how many tiles out of view land is kept ready
     private const float KeptLand = 30;
 
-    // the marks in the stencil: nobody gets a line for being behind something marked as thin, or behind the body itself
+    // the marks in the stencil: nobody gets a line for being behind something marked as thin, or behind the body itself.
+    // Ground and props dry at their own speed after water has left them, and bodies aren't wet at all
     private const uint Solid = 0;
     private const uint Marked = 1;
+    private const uint Prop = 2;
+    private const uint Body = 4;
 
     #endregion
 
@@ -105,16 +109,16 @@ public sealed class SceneRenderer : IDisposable
 
     private IntPtr _bodyLayout, _propLayout, _landLayout;
     private IntPtr _bodyVertex, _bodySun, _bodyLine, _bodyHidden, _bodyHiddenLine, _bodyHiddenEdge, _propVertex, _propSun, _propLine, _landVertex, _landSun;
-    private IntPtr _modelPixel, _modelSunPixel, _linePixel, _hiddenLinePixel, _hiddenEdgePixel, _landPixel, _coverVertex, _depthPixel;
-    private IntPtr _frameNumbers, _partNumbers, _landNumbers, _laidNumbers;
+    private IntPtr _modelPixel, _modelSunPixel, _linePixel, _hiddenLinePixel, _hiddenEdgePixel, _landPixel, _coverVertex, _depthPixel, _waterVertex, _waterPixel, _wetPixel;
+    private IntPtr _frameNumbers, _partNumbers, _landNumbers, _laidNumbers, _waterNumbers;
     private IntPtr _front, _back, _both;
-    private IntPtr _deep, _hidden, _aroundHidden;
+    private IntPtr _deep, _hidden, _aroundHidden, _onlyMarked;
     private IntPtr _seeThrough;
-    private IntPtr _clamp, _wrap, _shadow;
+    private IntPtr _clamp, _wrap, _shadow, _smooth;
     private IntPtr _sunDepth, _sunView, _sunSeen;
 
     private uint _width, _height, _samples;
-    private IntPtr _color, _colorView, _plainView, _depth, _depthView, _depthSeen, _flat, _far, _farView, _farSeen;
+    private IntPtr _color, _colorView, _plainView, _depth, _depthView, _depthSeen, _flat, _flatSeen, _far, _farView, _farSeen;
 
     private IntPtr _copies;
     private int _copyRoom;
@@ -123,6 +127,7 @@ public sealed class SceneRenderer : IDisposable
     private ScenePictures? _pictures;
     private readonly Dictionary<SceneModel, IntPtr> _bodies = [];
     private readonly Dictionary<SceneLand, LandParts> _lands = [];
+    private readonly Dictionary<SceneWater, WaterParts> _waters = [];
     private readonly EffekseerRenderer _effects = new();
     private long _frame;
 
@@ -144,7 +149,7 @@ public sealed class SceneRenderer : IDisposable
             {
                 var size = target.SizeInPixels;
                 EnsurePicture(size.Width, size.Height);
-                Draw(scene);
+                Draw(scene, seconds);
                 var texture = Direct3DInterop.GetDxgiInterface(target, Direct3DInterop.Texture2D);
                 if (texture == IntPtr.Zero) throw new InvalidOperationException("The picture has no Direct3D texture.");
 
@@ -163,7 +168,7 @@ public sealed class SceneRenderer : IDisposable
         _effects.EndFrame(device);
     }
 
-    private void Draw(Scene scene)
+    private void Draw(Scene scene, double seconds)
     {
         _frame++;
         var (camera, sun) = (scene.Camera, scene.Sun);
@@ -240,7 +245,7 @@ public sealed class SceneRenderer : IDisposable
         DrawLands(seen, false, eyeSees);
         foreach (var group in groups)
         {
-            D3D11.SetDepthState(_context, _deep, group.IsThin ? Marked : Solid);
+            D3D11.SetDepthState(_context, _deep, group.IsThin ? Marked : Prop);
             D3D11.SetRasterizer(_context, _front);
             DrawProps(group, _propVertex, _modelPixel, false);
             if (frame.Screen.Z <= 0) continue;
@@ -262,6 +267,7 @@ public sealed class SceneRenderer : IDisposable
         D3D11.SetBlend(_context, IntPtr.Zero);
         foreach (var body in seenThrough) DrawWhole(body, frame.Screen.Z > 0);
 
+        DrawWaters(scene, camera, view, seconds, eyeSees);
         DrawEffects(scene, camera, aspect);
         D3D11.Resolve(_context, _flat, _color, D3D11.FormatBgra8Screen);
         if (_frame % 120 == 0) GiveBack();
@@ -442,7 +448,7 @@ public sealed class SceneRenderer : IDisposable
     // as it's seen, with the line around it
     private void DrawWhole(SceneModel body, bool isLined)
     {
-        D3D11.SetDepthState(_context, _deep, body.IsThin ? Marked : Solid);
+        D3D11.SetDepthState(_context, _deep, body.IsThin ? Marked : Body);
         D3D11.SetRasterizer(_context, _front);
         DrawBody(body, _bodyVertex, _modelPixel, false);
         if (!isLined) return;
@@ -515,19 +521,99 @@ public sealed class SceneRenderer : IDisposable
         SceneEffect[] effects = [.. scene.Effects.Now.Where(x => x.IsShown)];
         if (effects.Length == 0) return;
 
-        // what's drawn so far is what distorting effects bend. Their colours are added up as they look on the screen, as
-        // on a flat canvas
-        D3D11.Resolve(_context, _flat, _color, D3D11.FormatBgra8Screen);
+        // what's drawn so far is what distorting effects bend, and its depth is what they fade out into. Their colours are
+        // added up as they look on the screen, as on a flat canvas
+        TakePicture();
+        _effects.DrawScene(_canvasDevice!, effects, camera, aspect, _plainView, _depthView, _flat, _farSeen, (int) _width, (int) _height);
+    }
 
-        // and the depth as a plain picture is what they fade out into
+    // what's drawn so far as a plain picture, and its depth as another
+    private void TakePicture()
+    {
+        D3D11.Resolve(_context, _flat, _color, D3D11.FormatBgra8Screen);
         D3D11.SetTarget(_context, _farView, IntPtr.Zero, _width, _height);
         D3D11.SetLayout(_context, IntPtr.Zero);
         D3D11.SetShaders(_context, _coverVertex, _depthPixel);
         D3D11.SetRasterizer(_context, _both);
         D3D11.SetPicture(_context, 0, _depthSeen);
-        D3D11.DrawCopies(_context, 3, 0, 1);
+        D3D11.Draw(_context, 3);
         D3D11.SetPicture(_context, 0, IntPtr.Zero);
-        _effects.DrawScene(_canvasDevice!, effects, camera, aspect, _plainView, _depthView, _flat, _farSeen, (int) _width, (int) _height);
+    }
+
+    #endregion
+
+    #region Water
+
+    private void DrawWaters(Scene scene, SceneCamera camera, Matrix4x4 view, double seconds, Sight eye)
+    {
+        var all = scene.Waters.Now;
+        foreach (var gone in _waters.Keys.Except(all).ToArray())
+        {
+            _waters[gone].Dispose();
+            _waters.Remove(gone);
+        }
+
+        List<(WaterParts Parts, WaterShown Water, WaterParts.Place Place, WaterBody Body)> seen = [];
+        Matrix4x4.Invert(view, out var back);
+        var toEye = camera.ToEye;
+        var south = new Vector2(toEye.X, toEye.Y);
+        foreach (var water in all)
+        {
+            // one that's out of view still dries and moves on
+            if (!water.IsShown || water.Water.Shown(seconds) is not { } shown) continue;
+
+            var (tiles, at) = (1 / water.PixelsPerTile, water.At);
+            WaterBody[] bodies = [.. shown.Bodies.Where(x => eye.Sees(at + new Vector3(x.Box.X * tiles, -x.Box.W * tiles / water.Flat, x.Level * water.TilesPerLevel), at + new Vector3(x.Box.Z * tiles, -x.Box.Y * tiles / water.Flat, x.WetTo * water.TilesPerLevel), 0))];
+            if (bodies.Length == 0) continue;
+
+            if (!_waters.TryGetValue(water, out var parts)) _waters[water] = parts = new WaterParts(_device);
+            var shift = new Vector2(at.X, -at.Y * water.Flat) * water.PixelsPerTile;
+            parts.Update(_context, shown, shift, _height / camera.Tall * tiles);
+            var place = new WaterParts.Place(view, back, new Vector4(at, water.TilesPerLevel), default, new Vector4(shown.Size, shown.WaveColumns * WaterWaves.Cell, shown.WaveRows * WaterWaves.Cell), shift, new Vector2(_width, _height),
+                south.LengthSquared() > 0.0001f ? Vector2.Normalize(south) : Vector2.Zero, water.Flat, tiles, 0, 0, 0, water.IsFloorSeen ? 1 : 0);
+            seen.AddRange(bodies.Select(x => (parts, shown, place with { Box = x.Box, SurfaceLevel = x.Level, Body = x.Number }, x)));
+        }
+
+        if (seen.Count == 0) return;
+
+        TakePicture();
+
+        // its colours are worked out as they look on the screen, as on a flat canvas
+        D3D11.SetTarget(_context, _plainView, _depthView, _width, _height);
+        D3D11.SetLayout(_context, IntPtr.Zero);
+        D3D11.SetRasterizer(_context, _both);
+        D3D11.SetPicture(_context, 0, _flatSeen);
+        D3D11.SetPicture(_context, 1, _farSeen);
+        D3D11.SetSampler(_context, 0, _smooth);
+        D3D11.SetConstants(_context, 1, _waterNumbers);
+
+        // what it left behind first, as far as it's still wet
+        D3D11.SetShaders(_context, _coverVertex, _wetPixel);
+        foreach (var (parts, water, place, body) in seen)
+        {
+            if (water.Wet is null || body.WetTo <= body.Level) continue;
+
+            parts.Set(_context);
+            foreach (var mark in new[] { Solid, Marked, Prop })
+            {
+                D3D11.SetDepthState(_context, _onlyMarked, mark);
+                D3D11.Update<WaterParts.Place>(_context, _waterNumbers, [place with { IsProp = mark == Solid ? 0 : 1 }]);
+                D3D11.Draw(_context, 3);
+            }
+        }
+
+        D3D11.SetShaders(_context, _waterVertex, _waterPixel);
+        D3D11.SetDepthState(_context, _deep, Solid);
+        foreach (var (parts, _, place, _) in seen)
+        {
+            parts.Set(_context);
+            D3D11.Update<WaterParts.Place>(_context, _waterNumbers, [place]);
+            D3D11.Draw(_context, 6);
+        }
+
+        D3D11.SetPicture(_context, 0, IntPtr.Zero);
+        D3D11.SetPicture(_context, 1, IntPtr.Zero);
+        D3D11.SetConstants(_context, 1, _frameNumbers);
     }
 
     #endregion
@@ -561,15 +647,19 @@ public sealed class SceneRenderer : IDisposable
         (_modelPixel, _modelSunPixel, _linePixel) = (Pixel("ModelPixel"), Pixel("ModelSunPixel"), Pixel("LinePixel"));
         (_hiddenLinePixel, _hiddenEdgePixel, _landPixel) = (Pixel("HiddenLinePixel"), Pixel("HiddenEdgePixel"), Pixel("LandPixel"));
         (_coverVertex, _depthPixel) = (Only("CoverVertex"), Pixel("DepthPixel"));
+        (_waterVertex, _waterPixel, _wetPixel) = (Only("WaterVertex"), Pixel("WaterPixel"), Pixel("WetPixel"));
 
         _frameNumbers = Numbers<Frame>();
         _partNumbers = Numbers<PartNumbers>();
         _landNumbers = Numbers<TerrainParts.Constants>();
         _laidNumbers = Numbers<Laid>();
+        _waterNumbers = Numbers<WaterParts.Place>();
         (_front, _back, _both) = (D3D11.CreateRasterizer(_device, D3D11.CullBack), D3D11.CreateRasterizer(_device, D3D11.CullFront), D3D11.CreateRasterizer(_device, D3D11.CullNone));
         _deep = D3D11.CreateDepthState(_device, true, D3D11.CompareLessEqual, D3D11.CompareAlways);
         _hidden = D3D11.CreateDepthState(_device, false, D3D11.CompareGreater, D3D11.CompareAlways);
         _aroundHidden = D3D11.CreateDepthState(_device, false, D3D11.CompareGreater, D3D11.CompareNotEqual);
+        _onlyMarked = D3D11.CreateDepthState(_device, false, D3D11.CompareAlways, D3D11.CompareEqual);
+        _smooth = D3D11.CreateSampler(_device, D3D11.AddressClamp, true);
         _seeThrough = D3D11.CreateBlend(_device, D3D11.BlendSourceAlpha, D3D11.BlendInverseSourceAlpha);
         (_clamp, _wrap, _shadow) = (D3D11.CreateAnisotropicSampler(_device, D3D11.AddressClamp), D3D11.CreateAnisotropicSampler(_device, D3D11.AddressWrap), D3D11.CreateShadowSampler(_device));
 
@@ -614,6 +704,7 @@ public sealed class SceneRenderer : IDisposable
         _farView = D3D11.CreateRenderTargetView(_device, _far);
         _farSeen = D3D11.CreateShaderResourceView(_device, _far);
         _flat = D3D11.CreateTexture(_device, desc with { SampleCount = 1, BindFlags = D3D11.BindRenderTarget | D3D11.BindShaderResource });
+        _flatSeen = D3D11.CreateShaderResourceView(_device, _flat, D3D11.FormatBgra8);
     }
 
     private void ReleasePicture()
@@ -621,6 +712,7 @@ public sealed class SceneRenderer : IDisposable
         D3D11.Release(ref _farSeen);
         D3D11.Release(ref _farView);
         D3D11.Release(ref _far);
+        D3D11.Release(ref _flatSeen);
         D3D11.Release(ref _flat);
         D3D11.Release(ref _depthSeen);
         D3D11.Release(ref _depthView);
@@ -644,6 +736,8 @@ public sealed class SceneRenderer : IDisposable
         }
 
         _bodies.Clear();
+        foreach (var water in _waters.Values) water.Dispose();
+        _waters.Clear();
         _pictures?.Clear();
         _pictures = null;
         _copyRoom = 0;
@@ -654,20 +748,26 @@ public sealed class SceneRenderer : IDisposable
         D3D11.Release(ref _sunSeen);
         D3D11.Release(ref _sunView);
         D3D11.Release(ref _sunDepth);
+        D3D11.Release(ref _smooth);
         D3D11.Release(ref _shadow);
         D3D11.Release(ref _wrap);
         D3D11.Release(ref _clamp);
         D3D11.Release(ref _seeThrough);
         D3D11.Release(ref _aroundHidden);
         D3D11.Release(ref _hidden);
+        D3D11.Release(ref _onlyMarked);
         D3D11.Release(ref _deep);
         D3D11.Release(ref _both);
         D3D11.Release(ref _back);
         D3D11.Release(ref _front);
+        D3D11.Release(ref _waterNumbers);
         D3D11.Release(ref _laidNumbers);
         D3D11.Release(ref _landNumbers);
         D3D11.Release(ref _partNumbers);
         D3D11.Release(ref _frameNumbers);
+        D3D11.Release(ref _wetPixel);
+        D3D11.Release(ref _waterPixel);
+        D3D11.Release(ref _waterVertex);
         D3D11.Release(ref _depthPixel);
         D3D11.Release(ref _coverVertex);
         D3D11.Release(ref _landPixel);

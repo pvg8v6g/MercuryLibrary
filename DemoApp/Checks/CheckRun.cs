@@ -42,6 +42,14 @@ internal static class CheckRun
                 case ["--land", var game, var assets, var lands, _]:
                     await File.WriteAllLinesAsync(report, await LandShots.RunAsync(game, assets, lands, to));
                     break;
+                // water in a scene next to the same water on a flat canvas, and the flat one alone over the beds the first has drawn
+                case ["--water", var game, var assets, _]:
+                    await File.WriteAllLinesAsync(report, await WaterShots.RunAsync(game, assets, to));
+                    break;
+                case ["--flatwater", var beds, _]:
+                    await FlatWater.RunAsync(beds, to);
+                    await File.WriteAllTextAsync(report, "Done.");
+                    break;
                 default:
                     await File.WriteAllTextAsync(report, $"Nothing known by {string.Join(' ', args)}.");
                     break;

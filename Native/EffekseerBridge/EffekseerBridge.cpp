@@ -6,12 +6,14 @@
 
 #include <d3d11.h>
 #include <windows.h>
+#include <share.h>
 #include <algorithm>
 #include <cmath>
 #include <map>
 #include <vector>
 
 #include <Effekseer.h>
+#include <Effekseer/Effekseer.DefaultFile.h>
 #include <Effekseer/Effekseer.EffectNode.h>
 #include <Effekseer/Effekseer.EffectNodeRing.h>
 #include <Effekseer/Effekseer.EffectNodeSprite.h>
@@ -21,6 +23,23 @@
 
 namespace
 {
+// Effekseer opens its files for itself alone, so an editor and a game loading the same effect at the same moment would each
+// lose some of its pictures without a word. This shares them, and waits a little for a program that doesn't
+class SharedFiles : public Effekseer::DefaultFileInterface
+{
+public:
+	Effekseer::FileReaderRef OpenRead(const char16_t* path) override
+	{
+		for (int i = 0; i < 20; i++)
+		{
+			if (auto file = _wfsopen(reinterpret_cast<const wchar_t*>(path), L"rb", _SH_DENYNO)) return Effekseer::MakeRefPtr<Effekseer::DefaultFileReader>(file);
+			if (GetLastError() != ERROR_SHARING_VIOLATION) return nullptr;
+			Sleep(5);
+		}
+		return nullptr;
+	}
+};
+
 // each effect is drawn into a 4096 pixel square centred on its target
 constexpr float ViewportSize = 4096.0f;
 
@@ -281,16 +300,18 @@ EFK_API void* efk_create(void* d3dDevice, int maxInstances, int maxSquares)
 		return nullptr;
 	}
 
+	auto files = Effekseer::MakeRefPtr<SharedFiles>();
 	c->manager = Effekseer::Manager::Create(maxInstances);
 	c->manager->SetSpriteRenderer(c->renderer->CreateSpriteRenderer());
 	c->manager->SetRibbonRenderer(c->renderer->CreateRibbonRenderer());
 	c->manager->SetRingRenderer(c->renderer->CreateRingRenderer());
 	c->manager->SetTrackRenderer(c->renderer->CreateTrackRenderer());
 	c->manager->SetModelRenderer(c->renderer->CreateModelRenderer());
-	c->manager->SetTextureLoader(c->renderer->CreateTextureLoader());
-	c->manager->SetModelLoader(c->renderer->CreateModelLoader());
-	c->manager->SetMaterialLoader(c->renderer->CreateMaterialLoader());
-	c->manager->SetCurveLoader(Effekseer::MakeRefPtr<Effekseer::CurveLoader>());
+	c->manager->SetTextureLoader(c->renderer->CreateTextureLoader(files));
+	c->manager->SetModelLoader(c->renderer->CreateModelLoader(files));
+	c->manager->SetMaterialLoader(c->renderer->CreateMaterialLoader(files));
+	c->manager->SetCurveLoader(Effekseer::MakeRefPtr<Effekseer::CurveLoader>(files));
+	c->manager->SetEffectLoader(Effekseer::Effect::CreateEffectLoader(files));
 	c->manager->SetCoordinateSystem(Effekseer::CoordinateSystem::RH);
 	return c;
 }

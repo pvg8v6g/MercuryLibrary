@@ -12,6 +12,10 @@ if not exist "%EFK%\CMakeLists.txt" (
     git clone --depth 1 --branch %EFK_TAG% --recurse-submodules --shallow-submodules https://github.com/effekseer/Effekseer.git "%EFK%" || exit /b 1
 )
 
+rem Effekseer leaves some of a part's values unset when the effect's file doesn't name them, and then draws with whatever was
+rem in that memory before: now and then a part of an effect didn't show. Its parts start out as zeros here
+python "%HERE%patch_effekseer.py" "%EFK%" || exit /b 1
+
 python -m cmake -S "%EFK%" -B "%EFK%\build" -G Ninja -DCMAKE_BUILD_TYPE=Release ^
     -DBUILD_EXAMPLES=OFF -DBUILD_TOOLS=OFF -DBUILD_GL=OFF -DBUILD_DX9=OFF -DBUILD_DX12=OFF -DBUILD_DX11=ON ^
     -DNETWORK_ENABLED=OFF -DUSE_MSVC_RUNTIME_LIBRARY_DLL=OFF || exit /b 1

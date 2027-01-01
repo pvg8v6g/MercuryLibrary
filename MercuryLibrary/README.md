@@ -83,6 +83,10 @@ The version before 10.0.0 was 1.0.46. Nothing was left out in between, only the 
 
 - 10.4.0
   - `Scene` with a `SceneCamera`, a `SceneSun`, and lists of `SceneLand`, `SceneModel` and `SceneEffect`. `ScenePicture` shows one in a `GameCanvasView`; `SceneRenderer` draws one into a `CanvasRenderTarget` of yours. `LoadedModel.LoadAsync` reads a model with its pictures.
+  - `SceneWater` puts a `Water` in a `Scene`, with the same look as in 2D. Its depth comes from whatever stands in it. Waterfalls and spray aren't drawn in a scene yet.
+  - Parts of an Effekseer effect no longer go missing at random. Effekseer left some of their values unset.
+  - Two programs can load the same Effekseer effect at once.
+  - The depth that soft effects fade against is always drawn whole.
   - `EffekseerBridge.dll` can draw effects with a 3D camera and a shared depth. Effects on a flat canvas draw as before.
   - Effects fade out just before the ground or a wall they cut into, so they don't end in a straight line (`SceneEffect.Softness`).
   - A scene can hold as many lands as a world has maps, each with its own rock at full sharpness: only the blocks in view are drawn, and what's within 30 tiles of the view is made ready on other threads, models as well.
@@ -826,6 +830,7 @@ var hero = await LoadedModel.LoadAsync(@"Graphics\Models\hero\hero.model");
 // 11 tiles from top to bottom, looking 30 degrees down
 var scene = new Scene { Camera = new SceneCamera(new Vector3(0, 0, 0.7f), 11) };
 scene.Lands.Add(new SceneLand { Heights = heights, Ground = ground, Rock = rock });   // as a TerrainView has them
+scene.Waters.Add(new SceneWater(water));   // a Water as in 2D
 scene.Models.Add(new SceneModel(tavern) { At = new Vector3(3, 2, 0) });
 
 // half way from standing into a walk. IsSeenThrough: an outline shows where he is behind the tavern

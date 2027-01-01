@@ -15,7 +15,11 @@
 //
 // Splashes are rings spreading out from where something stepped or fell in: up to 8 at once, each (x, y) in map pixels,
 // its age in seconds (below 0 or past its life it's off) and its size (0.3 a footstep, 1 something dropped in).
+//
+// The water of a 3D scene (SceneWater.hlsl) is this same look with its inputs read from the scene: it defines IN_SCENE and
+// what the names below stand for.
 
+#ifndef IN_SCENE
 #define D2D_INPUT_COUNT 7
 #define D2D_INPUT0_COMPLEX
 #define D2D_INPUT1_COMPLEX
@@ -26,6 +30,21 @@
 #define D2D_INPUT6_COMPLEX
 #define D2D_REQUIRES_SCENE_POSITION
 #include "d2d1effecthelpers.hlsli"
+
+// the inputs at an offset in scene pixels
+#define SEEN_AT(offset) D2DSampleInputAtOffset(0, offset)
+#define FIELD_AT(offset) D2DSampleInputAtOffset(1, offset)
+#define LEVELS D2DSampleInputAtOffset(2, float2(0, 0))
+#define WAVES_AT(offset) D2DSampleInputAtOffset(3, offset)
+#define GROUND D2DSampleInputAtOffset(4, float2(0, 0))
+#define SHORE_AT(offset, own, level) shoreHeight(D2DSampleInputAtOffset(4, offset), own, level)
+#define WETNESS D2DSampleInputAtOffset(5, float2(0, 0)).rg
+#define PROP D2DSampleInputAtOffset(6, float2(0, 0)).a
+
+// map pixels, so the pattern stays put in the world and scales with the map
+#define PLACE ((D2DGetScenePosition().xy - Origin) / PixelScale)
+#endif
+
 #include "WaterBed.hlsli"
 
 // the clock, and how input 2's red (the water's surface) and green (the line the ground is still wet up to) turn back
@@ -312,13 +331,12 @@ Surface layer(float2 p)
 
 D2D_PS_ENTRY(main)
 {
-    float2 scene = D2DGetScenePosition().xy;
-    float4 here = D2DSampleInputAtOffset(0, float2(0, 0));
-    float4 field = D2DSampleInputAtOffset(1, float2(0, 0));
-    float4 levels = D2DSampleInputAtOffset(2, float2(0, 0));
+    float4 here = SEEN_AT(float2(0, 0));
+    float4 field = FIELD_AT(float2(0, 0));
+    float4 levels = LEVELS;
     float bed = BedMin + field.b * BedRange;
     // the ground's own height, where there's one all round (blue is softened at the edge of what has heights)
-    float4 ground = D2DSampleInputAtOffset(4, float2(0, 0));
+    float4 ground = GROUND;
     bool real = HasHeights > 0.0 && ground.b > 0.99;
     if (real)
     {
@@ -326,13 +344,12 @@ D2D_PS_ENTRY(main)
     }
     float depth = LevelMin + levels.r * LevelRange - bed;
 
-    // map pixels, so the pattern stays put in the world and scales with the map
-    float2 p = (scene - Origin) / PixelScale;
+    float2 p = PLACE;
 
     // what the water has just left keeps its underwater colours, darkened, and gets its own back as it dries. Only up to
     // the line it's wet to, and only when that's over the surface, so still water has no wet edge
-    float2 wetness = D2DSampleInputAtOffset(5, float2(0, 0)).rg;
-    float prop = D2DSampleInputAtOffset(6, float2(0, 0)).a;
+    float2 wetness = WETNESS;
+    float prop = PROP;
     float wet = lerp(wetness.r, wetness.g, prop) * saturate((levels.g - levels.r) * LevelRange / 0.04) *
                 saturate((LevelMin + levels.g * LevelRange - bed) / 0.04);
     float3 bare = lerp(here.rgb, bedLook(here.rgb) * (1.0 - WetDarkness), wet);
@@ -387,17 +404,17 @@ D2D_PS_ENTRY(main)
     // like the swell does
     if (WaveOn > 0.0)
     {
-        float hl = D2DSampleInputAtOffset(3, float2(-WaveCell, 0)).r;
-        float hr = D2DSampleInputAtOffset(3, float2(WaveCell, 0)).r;
-        float hu = D2DSampleInputAtOffset(3, float2(0, -WaveCell)).r;
-        float hd = D2DSampleInputAtOffset(3, float2(0, WaveCell)).r;
+        float hl = WAVES_AT(float2(-WaveCell, 0)).r;
+        float hr = WAVES_AT(float2(WaveCell, 0)).r;
+        float hu = WAVES_AT(float2(0, -WaveCell)).r;
+        float hd = WAVES_AT(float2(0, WaveCell)).r;
         // height per map pixel (the picture holds a sixteenth of the height, measured two cells apart)
         float2 grad = float2(hr - hl, hd - hu) * 16.0 / 4.0;
         slope += grad * 8.4;
         rings.z += dot(grad, float2(0.6, 0.8)) * 3.6;
 
         // a hollow in the water looks darker (you're looking down into it) and raised water lighter
-        float lift = (D2DSampleInputAtOffset(3, float2(0, 0)).r - 0.5) * 16.0;
+        float lift = (WAVES_AT(float2(0, 0)).r - 0.5) * 16.0;
         rings.z += clamp(lift * 0.09, -0.55, 0.3);
     }
 
@@ -409,16 +426,16 @@ D2D_PS_ENTRY(main)
     // how far this pixel is from the waterline, in map pixels: the depth over how fast the floor rises, measured across
     // 16 map pixels so it's smooth (where the floor is flat it's far from any shore)
     float reach = 8.0 * PixelScale;
-    float rx = D2DSampleInputAtOffset(1, float2(reach, 0)).b - D2DSampleInputAtOffset(1, float2(-reach, 0)).b;
-    float ry = D2DSampleInputAtOffset(1, float2(0, reach)).b - D2DSampleInputAtOffset(1, float2(0, -reach)).b;
+    float rx = FIELD_AT(float2(reach, 0)).b - FIELD_AT(float2(-reach, 0)).b;
+    float ry = FIELD_AT(float2(0, reach)).b - FIELD_AT(float2(0, -reach)).b;
     float rise = length(float2(rx, ry)) * BedRange / 16.0;
     if (real)
     {
         float level = LevelMin + levels.r * LevelRange;
-        rx = shoreHeight(D2DSampleInputAtOffset(4, float2(reach, 0)), ground.r, level) -
-             shoreHeight(D2DSampleInputAtOffset(4, float2(-reach, 0)), ground.r, level);
-        ry = shoreHeight(D2DSampleInputAtOffset(4, float2(0, reach)), ground.r, level) -
-             shoreHeight(D2DSampleInputAtOffset(4, float2(0, -reach)), ground.r, level);
+        rx = SHORE_AT(float2(reach, 0), ground.r, level) -
+             SHORE_AT(float2(-reach, 0), ground.r, level);
+        ry = SHORE_AT(float2(0, reach), ground.r, level) -
+             SHORE_AT(float2(0, -reach), ground.r, level);
         rise = length(float2(rx, ry)) * HeightRange / 16.0;
     }
     float fromShore = depth / max(rise, 0.0001);
@@ -431,7 +448,7 @@ D2D_PS_ENTRY(main)
 
     // looking through the water: the bed bends with the swell, a little more where it's deeper
     float2 bend = slope * Wobble * PixelScale * (0.4 + 0.6 * saturate(d)) * cover;
-    float3 col = bedLook(D2DSampleInputAtOffset(0, bend).rgb);
+    float3 col = bedLook(SEEN_AT(bend).rgb);
 
     // the floor: tinted, brighter in the clear shallows, then a band with more contrast before the drop
     float band = smoothstep(BandStart, BandEnd, d);

@@ -130,11 +130,15 @@ public class Water : PictureBox
     private CanvasDevice? _waveDevice;
     private CanvasDevice? _levelDevice;
     private bool _levelBitmapDirty = true;
+    private Half[]? _shownLevels;
+    private int _shownVersion;
 
     // how wet the ground and props still are at every texel, made again a few times a second while anything is drying
     private CanvasBitmap? _wetBitmap;
     private CanvasDevice? _wetDevice;
     private double _wetSeconds = double.MinValue;
+    private Half[]? _wetValues;
+    private Half[]? _wetShown;
 
     // the ground's own heights (optional), and their picture for the shader: red the height between HeightMin and
     // HeightMin + HeightRange, blue 1 where there is one
@@ -606,7 +610,7 @@ public class Water : PictureBox
             effect.Source7 = propBorder;
             effect.Source7Mapping = SamplerCoordinateMapping.Offset;
             effect.Source7Interpolation = CanvasImageInterpolation.Linear;
-            SetProperties(effect, style, seconds, dpiScale, pixelScale);
+            SetProperties(effect.Properties, style, seconds, dpiScale, pixelScale);
 
             try
             {
@@ -634,10 +638,8 @@ public class Water : PictureBox
         }
     }
 
-    private void SetProperties(PixelShaderEffect effect, WaterStyle style, double seconds, float dpiScale, float pixelScale)
+    private void SetProperties(IDictionary<string, object> p, WaterStyle style, double seconds, float dpiScale, float pixelScale)
     {
-        var p = effect.Properties;
-
         // kept within a long repeat, so the clock's numbers stay small however long the game runs
         p["Time"] = (float) (seconds % 3000.0);
         p["LevelMin"] = LevelMin;
@@ -940,32 +942,49 @@ public class Water : PictureBox
         if (_levelTexels.Length == 0) return null;
         if (!_levelBitmapDirty && _levelBitmap is not null && ReferenceEquals(_levelDevice, device)) return _levelBitmap;
 
-        var values = new Half[_levelTexels.Length * 4];
-        for (var i = 0; i < _levelTexels.Length; i++)
-        {
-            values[(i * 4) + 0] = (Half) Math.Clamp((_levelTexels[i] - LevelMin) / LevelRange, 0, 1);
-            values[(i * 4) + 1] = (Half) Math.Clamp((_wetTexels[i] - LevelMin) / LevelRange, 0, 1);
-            values[(i * 4) + 2] = (Half) (i < _rough.Length ? _rough[i] : 0.0f);
-            values[(i * 4) + 3] = (Half) 1.0f;
-        }
-
         _levelBitmap?.Dispose();
-        var pixels = MemoryMarshal.AsBytes(values.AsSpan()).ToArray();
+        var pixels = MemoryMarshal.AsBytes(LevelValues(_ => 1.0f).AsSpan()).ToArray();
         _levelBitmap = CanvasBitmap.CreateFromBytes(device, pixels, _fieldTexelsX, _fieldTexelsY, DirectXPixelFormat.R16G16B16A16Float, 96, CanvasAlphaMode.Premultiplied);
         _levelDevice = device;
         _levelBitmapDirty = false;
         return _levelBitmap;
     }
 
+    private Half[] LevelValues(Func<int, float> alpha)
+    {
+        var values = new Half[_levelTexels.Length * 4];
+        for (var i = 0; i < _levelTexels.Length; i++)
+        {
+            values[(i * 4) + 0] = (Half) Math.Clamp((_levelTexels[i] - LevelMin) / LevelRange, 0, 1);
+            values[(i * 4) + 1] = (Half) Math.Clamp((_wetTexels[i] - LevelMin) / LevelRange, 0, 1);
+            values[(i * 4) + 2] = (Half) (i < _rough.Length ? _rough[i] : 0.0f);
+            values[(i * 4) + 3] = (Half) alpha(i);
+        }
+
+        return values;
+    }
+
     // how wet each texel's floor still is, red as ground and green as a prop on it: none when it's all dry. A few times a
     // second is as smooth as drying needs
     private CanvasBitmap? WetBitmap(CanvasDevice device, double seconds)
     {
+        if (WetValues(seconds) is not { } values) return null;
+        if (_wetBitmap is not null && ReferenceEquals(_wetDevice, device) && ReferenceEquals(_wetShown, values)) return _wetBitmap;
+
+        _wetBitmap?.Dispose();
+        _wetBitmap = CanvasBitmap.CreateFromBytes(device, MemoryMarshal.AsBytes(values.AsSpan()).ToArray(), _fieldTexelsX, _fieldTexelsY,
+            DirectXPixelFormat.R16G16B16A16Float, 96, CanvasAlphaMode.Premultiplied);
+        _wetDevice = device;
+        _wetShown = values;
+        return _wetBitmap;
+    }
+
+    private Half[]? WetValues(double seconds)
+    {
         const int steps = 256;
         var bodies = _bodyNames.Select(x => (Level: LevelOf(x), Top: WetLevelOf(x), Memory: _memories.GetValueOrDefault(x))).ToArray();
         if (_texelBody.Length == 0 || Array.TrueForAll(bodies, x => x.Top <= x.Level + 0.0005f)) return null;
-        if (_wetBitmap is not null && ReferenceEquals(_wetDevice, device) && Math.Abs(seconds - _wetSeconds) < 0.05 &&
-            _wetBitmap.SizeInPixels.Width == _fieldTexelsX && _wetBitmap.SizeInPixels.Height == _fieldTexelsY) return _wetBitmap;
+        if (_wetValues is not null && Math.Abs(seconds - _wetSeconds) < 0.05 && _wetValues.Length == _texelBody.Length * 4) return _wetValues;
 
         // each body's wetness by height, from its surface up to where it's dry
         var tables = bodies.Select(x =>
@@ -995,12 +1014,62 @@ public class Water : PictureBox
             values[(i * 4) + 1] = (Half) wet.Y;
         }
 
-        _wetBitmap?.Dispose();
-        _wetBitmap = CanvasBitmap.CreateFromBytes(device, MemoryMarshal.AsBytes(values.AsSpan()).ToArray(), _fieldTexelsX, _fieldTexelsY,
-            DirectXPixelFormat.R16G16B16A16Float, 96, CanvasAlphaMode.Premultiplied);
-        _wetDevice = device;
         _wetSeconds = seconds;
-        return _wetBitmap;
+        return _wetValues = values;
+    }
+
+    /// <summary>
+    /// What a 3D scene draws this water from: the same numbers and pictures the flat drawing uses, a moment later. The level
+    /// picture's alpha is the number of the body of water. None when there's no water anywhere.
+    /// </summary>
+    internal WaterShown? Shown(double seconds)
+    {
+        lock (_lock)
+        {
+            UpdateWet(seconds);
+            UpdateSplashes(seconds);
+            UpdateContacts(seconds);
+            if (_regions.Count == 0 || Width <= 0 || Height <= 0) return null;
+
+            UpdateWaves(seconds);
+            UpdateLevelTexels();
+            if (_levelTexels.Length == 0) return null;
+
+            if (_shownLevels is null || _shownVersion != _levelVersion)
+            {
+                _shownLevels = LevelValues(i => _texelBody[i]);
+                _shownVersion = _levelVersion;
+            }
+
+            var numbers = new Dictionary<string, object>();
+            SetProperties(numbers, Style, seconds, 1.0f, 1.0f);
+            List<WaterBody> bodies = [];
+            for (var b = 0; b < _bodyNames.Length; b++)
+            {
+                var own = _regions.Where((_, i) => _regionBody[i] == b).Select(x => x.Bounds).ToArray();
+                if (own.Length == 0) continue;
+
+                var (left, top) = (Math.Max(own.Min(x => x.Left), 0), Math.Max(own.Min(x => x.Top), 0));
+                var (right, bottom) = (Math.Min(own.Max(x => x.Right), Width), Math.Min(own.Max(x => x.Bottom), Height));
+                if (right > left && bottom > top) bodies.Add(new WaterBody(b, _builtLevels[b], _builtWet[b], new Vector4((float) left, (float) top, (float) right, (float) bottom)));
+            }
+
+            return new WaterShown(bodies, numbers, new Vector2(_fieldTexelsX, _fieldTexelsY) * TexelSize, _fieldTexelsX, _fieldTexelsY, _fieldValues, _shownLevels, WetValues(seconds),
+                _wavesMoving ? _waves.Pixels() : null, _waves.Columns, _waves.Rows);
+        }
+    }
+
+    /// <summary>How high the water stands at a point (map pixels), whether the ground is under it or not. None where no region is.</summary>
+    internal float? SurfaceAt(float x, float y)
+    {
+        lock (_lock)
+        {
+            BuildIfDirty();
+            if (_texelBody.Length == 0 || x < 0 || y < 0 || x >= Width || y >= Height) return null;
+
+            var body = _texelBody[((int) (y / TexelSize) * _fieldTexelsX) + (int) (x / TexelSize)];
+            return body < 0 ? null : LevelOf(_bodyNames[body]);
+        }
     }
 
     private static byte[] ShaderCode()

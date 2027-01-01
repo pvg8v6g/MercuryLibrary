@@ -14,6 +14,7 @@ internal static unsafe class D3D11
 
     public const uint FormatFloat4 = 2;
     public const uint FormatFloat3 = 6;
+    public const uint FormatHalf4 = 10;
     public const uint FormatFloat2 = 16;
     public const uint FormatDepth32Stencil8Any = 19;
     public const uint FormatDepth32Stencil8 = 20;
@@ -49,6 +50,7 @@ internal static unsafe class D3D11
     public const uint CullBack = 3;
 
     public const uint CompareLess = 2;
+    public const uint CompareEqual = 3;
     public const uint CompareLessEqual = 4;
     public const uint CompareGreater = 5;
     public const uint CompareNotEqual = 6;
@@ -458,6 +460,10 @@ internal static unsafe class D3D11
 
     public static void DrawCopies(IntPtr context, uint count, uint first, uint copies, uint firstCopy = 0) =>
         ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, uint, int, uint, void>) Method(context, 20))(context, count, copies, first, 0, firstCopy);
+
+    // corners that only have a number, for a shader that places them itself
+    public static void Draw(IntPtr context, uint count) =>
+        ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, void>) Method(context, 13))(context, count, 0);
 
     public static void DrawIndexed(IntPtr context, uint count, uint first) =>
         ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, int, void>) Method(context, 12))(context, count, first, 0);

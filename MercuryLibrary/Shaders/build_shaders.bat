@@ -31,4 +31,8 @@ for %%S in (LandVertex LandSunVertex) do (
 %FXC% /nologo /T ps_5_0 /O3 /E LandPixel /Fo SceneLandPixel.bin SceneLand.hlsl || exit /b 1
 %FXC% /nologo /T vs_5_0 /O3 /E CoverVertex /Fo SceneCoverVertex.bin SceneScreen.hlsl || exit /b 1
 %FXC% /nologo /T ps_5_0 /O3 /E DepthPixel /Fo SceneDepthPixel.bin SceneScreen.hlsl || exit /b 1
+%FXC% /nologo /T vs_5_0 /O3 /E WaterVertex /Fo SceneWaterVertex.bin SceneWater.hlsl || exit /b 1
+for %%S in (WaterPixel WetPixel) do (
+    %FXC% /nologo /T ps_5_0 /O3 /E %%S /Fo Scene%%S.bin SceneWater.hlsl || exit /b 1
+)
 echo Shaders built.

@@ -17,6 +17,8 @@ public sealed class Scene
 
     public SceneList<SceneLand> Lands { get; } = new();
 
+    public SceneList<SceneWater> Waters { get; } = new();
+
     public SceneList<SceneModel> Models { get; } = new();
 
     public SceneList<SceneEffect> Effects { get; } = new();
