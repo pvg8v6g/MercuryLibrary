@@ -9,6 +9,7 @@ cbuffer Part : register(b3)
     float4 PartColour;
     float HoleAt;       // less of the picture than this is a hole, below 0 for none
     float Opacity;
+    float Feet;         // how high up the ground under it is
 };
 
 Texture2D Colours : register(t0);
@@ -79,8 +80,13 @@ Seen PropLineVertex(PropPoint p) { return Lined(Placed(p)); }
 SunSeen PropSunVertex(PropPoint p) { return FromSun(Placed(p)); }
 
 // someone behind a tree, a house or a cliff: only the parts that are at least this far behind it, so that grass and
-// floorboards at their feet don't count
-float Closer(float3 world) { float4 at = mul(float4(world + ToEye.xyz * 0.3, 1), View); return at.z / at.w; }
+// floorboards at their feet don't count. The feet themselves need more: on a hill that rises towards us it's a long way
+// through the ground to a toe that's only just in it
+float Closer(float3 world)
+{
+    float4 at = mul(float4(world + ToEye.xyz * (0.3 + 0.9 * saturate(1 - (world.z - Feet) / 0.35)), 1), View);
+    return at.z / at.w;
+}
 float4 BodyHiddenVertex(BodyPoint p) : SV_Position
 {
     Seen seen = Posed(p);

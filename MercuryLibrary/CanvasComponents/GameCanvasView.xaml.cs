@@ -239,6 +239,9 @@ public sealed partial class GameCanvasView
     // draws each ScenePicture's scene, with the frame it was last seen in
     private readonly Dictionary<ScenePicture, (SceneRenderer Renderer, long Seen)> _scenes = [];
     private long _sceneFrame;
+
+    // off the screen: nothing is drawn, so nothing is made again after it was let go
+    private volatile bool _isAway;
     private readonly object _lock = new();
     private double _actualFps;
     private ObservableCollection<PictureBox>? _cachedSprites;
@@ -264,6 +267,9 @@ public sealed partial class GameCanvasView
         };
 
         InternalCanvas.Draw += OnDrawInternal;
+
+        Loaded += (_, _) => _isAway = false;
+        Unloaded += (_, _) => LetGo();
 
         UpdateInterval();
     }
@@ -377,6 +383,31 @@ public sealed partial class GameCanvasView
         }
     }
 
+    // the view left the screen: its scenes and effects give their graphics memory back, and are made again when it returns
+    private void LetGo()
+    {
+        // moved to another place on the screen, which loads it there before it's unloaded here
+        if (IsLoaded) return;
+
+        _isAway = true;
+        lock (_lock)
+        {
+            // what the card is still drawing with is only given back at a later frame, and there may never be one. So it
+            // finishes first: a pixel can't be read before everything is drawn
+            if (_scenes.Count > 0 && InternalCanvas.ReadyToDraw)
+            {
+                using var pixel = new CanvasRenderTarget(InternalCanvas.Device, 1, 1, 96);
+                using (var session = pixel.CreateDrawingSession()) session.Clear(Colors.Black);
+                _ = pixel.GetPixelBytes();
+            }
+
+            foreach (var (renderer, _) in _scenes.Values) renderer.Dispose();
+            _scenes.Clear();
+            _effekseer.Dispose();
+            if (InternalCanvas.ReadyToDraw) InternalCanvas.Device.Trim();
+        }
+    }
+
     private async Task CreateResourcesAsync(ICanvasAnimatedControl sender)
     {
         // Don't clear the cache - this was causing the issue!
@@ -469,6 +500,8 @@ public sealed partial class GameCanvasView
 
             lock (_lock)
             {
+                if (_isAway) return;
+
                 // Seed the accumulator with the background "scene": the clear color and the
                 // anchor overlay. This way blend-mode sprites composite against the actual
                 // background (e.g. the grey canvas) as well as the sprites beneath them,

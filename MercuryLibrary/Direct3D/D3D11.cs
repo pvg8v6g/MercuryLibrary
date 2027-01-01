@@ -502,6 +502,9 @@ internal static unsafe class D3D11
     public static void Copy(IntPtr context, IntPtr to, IntPtr from) =>
         ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, void>) Method(context, 47))(context, to, from);
 
+    // what was let go only really goes once the card has been sent everything
+    public static void Flush(IntPtr context) => ((delegate* unmanaged[Stdcall]<IntPtr, void>) Method(context, 111))(context);
+
     public static void ClearState(IntPtr context) => ((delegate* unmanaged[Stdcall]<IntPtr, void>) Method(context, 110))(context);
 
     // puts one set of state in place of another and hands back the one that was there. Release what's returned

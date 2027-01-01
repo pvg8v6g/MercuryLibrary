@@ -50,7 +50,7 @@ public sealed partial class SceneRenderer : IDisposable
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private record struct PartNumbers(Vector4 Colour, float HoleAt, float Opacity, Vector2 Unused);
+    private record struct PartNumbers(Vector4 Colour, float HoleAt, float Opacity, float Feet, float Unused);
 
     [StructLayout(LayoutKind.Sequential)]
     private record struct Laid(Vector3 At, float TilesPerPixel, Vector2 TexturesAt, float RepeatsPerTile, float TextureCount);
@@ -526,7 +526,7 @@ public sealed partial class SceneRenderer : IDisposable
 
         D3D11.SetLayout(_context, _propLayout);
         D3D11.SetPoints(_context, 1, _copies, (uint) Marshal.SizeOf<Copy>());
-        DrawParts(group.Model, group.HiddenParts, vertex, pixel, isForSun, Vector3.One, group.SeenThrough?.Opacity ?? 1, x => D3D11.DrawCopies(_context, (uint) x.CornerCount, (uint) x.FirstCorner, count, first));
+        DrawParts(group.Model, group.HiddenParts, vertex, pixel, isForSun, Vector3.One, group.SeenThrough?.Opacity ?? 1, 0, x => D3D11.DrawCopies(_context, (uint) x.CornerCount, (uint) x.FirstCorner, count, first));
     }
 
     // as it's seen, with the line around it
@@ -565,10 +565,10 @@ public sealed partial class SceneRenderer : IDisposable
     {
         D3D11.SetLayout(_context, _bodyLayout);
         D3D11.SetConstants(_context, 2, _bodies[body]);
-        DrawParts(body.Model, body.HiddenParts, vertex, pixel, isForSun, body.Tint, body.Opacity, x => D3D11.DrawIndexed(_context, (uint) x.CornerCount, (uint) x.FirstCorner));
+        DrawParts(body.Model, body.HiddenParts, vertex, pixel, isForSun, body.Tint, body.Opacity, body.InWorld.Translation.Z, x => D3D11.DrawIndexed(_context, (uint) x.CornerCount, (uint) x.FirstCorner));
     }
 
-    private void DrawParts(LoadedModel model, IReadOnlyCollection<string> hidden, IntPtr vertex, IntPtr pixel, bool isForSun, Vector3 tint, float opacity, Action<ModelPart> draw)
+    private void DrawParts(LoadedModel model, IReadOnlyCollection<string> hidden, IntPtr vertex, IntPtr pixel, bool isForSun, Vector3 tint, float opacity, float feet, Action<ModelPart> draw)
     {
         var parts = PartsOf(model);
         parts.Set(_context);
@@ -578,7 +578,7 @@ public sealed partial class SceneRenderer : IDisposable
         {
             if (hidden.Count > 0 && hidden.Contains(part.Name)) continue;
 
-            D3D11.Update<PartNumbers>(_context, _partNumbers, [new PartNumbers(part.Colour * new Vector4(tint, 1), part.HasHoles ? 0.5f : -1, opacity, default)]);
+            D3D11.Update<PartNumbers>(_context, _partNumbers, [new PartNumbers(part.Colour * new Vector4(tint, 1), part.HasHoles ? 0.5f : -1, opacity, feet, 0)]);
             D3D11.SetShaders(_context, vertex, isForSun && part.HasHoles ? _modelSunPixel : pixel);
             D3D11.SetPicture(_context, 0, PictureOf(model.Pictures.GetValueOrDefault(part.Colours), true, _white));
             D3D11.SetPicture(_context, 1, PictureOf(model.Pictures.GetValueOrDefault(part.Bumps), false, _even));
@@ -905,6 +905,7 @@ public sealed partial class SceneRenderer : IDisposable
         D3D11.Release(ref _bodyLayout);
         D3D11.Release(ref _state);
         D3D11.Release(ref _context1);
+        if (_context != IntPtr.Zero) D3D11.Flush(_context);
         D3D11.Release(ref _context);
         D3D11.Release(ref _device);
         _canvasDevice = null;

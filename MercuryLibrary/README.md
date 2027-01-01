@@ -95,6 +95,7 @@ The version before 10.0.0 was 1.0.46. Nothing was left out in between, only the 
   - `SceneLand.Surface` is ground made of up to 8 repeating textures with a share of each, instead of one big picture. It stays sharp near by, runs on over the borders of joined lands and takes far less memory.
   - Land that changes keeps showing as it was until its new shape and pictures are ready, and the old ones are given back at once.
   - Parts of an Effekseer effect no longer go missing at random. Effekseer left some of their values unset.
+  - `GameCanvasView` gives the graphics memory of its scenes and effects back as soon as it leaves the screen, and makes them again when it returns.
   - Two programs can load the same Effekseer effect at once.
   - The depth that soft effects fade against is always drawn whole.
   - `EffekseerBridge.dll` can draw effects with a 3D camera and a shared depth. Effects on a flat canvas draw as before.
