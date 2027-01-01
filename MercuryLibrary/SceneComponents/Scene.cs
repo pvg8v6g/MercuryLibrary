@@ -30,6 +30,9 @@ public sealed class Scene
 
     public SceneList<SceneLight> Lights { get; } = new();
 
+    /// <summary>Image files that <see cref="Cards"/> are going to need, read now so that they're there at once when one shows.</summary>
+    public IReadOnlyCollection<string> ReadyImages { get; set; } = [];
+
     /// <summary>
     /// The darkness at night or in a cave, which the <see cref="Lights"/> push back: its Ambient and Glow mean what they do on a
     /// flat canvas. Effects shine through it. Without one everything is as it is by day, and lights are added to that.

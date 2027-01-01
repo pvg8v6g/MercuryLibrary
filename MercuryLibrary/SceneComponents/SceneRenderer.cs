@@ -50,7 +50,7 @@ public sealed partial class SceneRenderer : IDisposable
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private record struct PartNumbers(Vector4 Colour, float HoleAt, float Opacity, float Feet, float Unused);
+    private record struct PartNumbers(Vector4 Colour, float HoleAt, float Opacity, float Feet, float Blend, Vector4 Paint);
 
     [StructLayout(LayoutKind.Sequential)]
     private record struct Laid(Vector3 At, float TilesPerPixel, Vector2 TexturesAt, float RepeatsPerTile, float TextureCount);
@@ -60,7 +60,7 @@ public sealed partial class SceneRenderer : IDisposable
     private readonly record struct Copy(Vector3 At, float Size, Quaternion Turn, Vector4 Tint);
 
     // props drawn in one go: how many there are for the sun and for the camera, one after the other in the copies
-    private readonly record struct Group(LoadedModel Model, IReadOnlyCollection<string> HiddenParts, bool IsThin, uint First, uint ForSun, uint ForEye, (uint First, uint Count)[] ForLights, SceneModel? SeenThrough);
+    private readonly record struct Group(LoadedModel Model, IReadOnlyCollection<string> HiddenParts, bool IsThin, uint First, uint ForSun, uint ForEye, (uint First, uint Count)[] ForLights, ScenePaint Paint, SceneModel? SeenThrough);
 
     // a land on the graphics card. Its shape is made on another thread, before it comes into view if there's time
     private sealed class LandParts(IntPtr device, IntPtr context, ScenePictures pictures) : IDisposable
@@ -483,7 +483,7 @@ public sealed partial class SceneRenderer : IDisposable
 
         // most of a big world isn't anywhere near the view
         var inLight = casting.SelectMany(x => x.Props).ToHashSet();
-        foreach (var same in props.Where(x => Sees(eye, x) || (hasShadows && Sees(sun, x)) || inLight.Contains(x)).GroupBy(x => (x.Model, x.HiddenParts, x.IsThin, SeenThrough: x.Opacity < 1 ? x : null)))
+        foreach (var same in props.Where(x => Sees(eye, x) || (hasShadows && Sees(sun, x)) || inLight.Contains(x)).GroupBy(x => (x.Model, x.HiddenParts, x.IsThin, x.Paint, SeenThrough: x.Opacity < 1 ? x : null)))
         {
             var first = (uint) copies.Count;
             if (hasShadows && same.Key.SeenThrough is null) copies.AddRange(same.Where(x => x.HasShadow && Sees(sun, x)).Select(Copied));
@@ -494,11 +494,11 @@ public sealed partial class SceneRenderer : IDisposable
             for (var i = 0; i < lit.Length; i++)
             {
                 var start = (uint) copies.Count;
-                if (same.Key.SeenThrough is null && lit[i].TryGetValue(same.Key.Model, out var own)) copies.AddRange(own.Where(x => ReferenceEquals(x.HiddenParts, same.Key.HiddenParts) && x.IsThin == same.Key.IsThin).Select(Copied));
+                if (same.Key.SeenThrough is null && lit[i].TryGetValue(same.Key.Model, out var own)) copies.AddRange(own.Where(x => ReferenceEquals(x.HiddenParts, same.Key.HiddenParts) && x.IsThin == same.Key.IsThin && x.Paint == same.Key.Paint).Select(Copied));
                 forLights[i] = (start, (uint) copies.Count - start);
             }
 
-            if (copies.Count > first) groups.Add(new Group(same.Key.Model, same.Key.HiddenParts, same.Key.IsThin, first, forSun, forEye, forLights, same.Key.SeenThrough));
+            if (copies.Count > first) groups.Add(new Group(same.Key.Model, same.Key.HiddenParts, same.Key.IsThin, first, forSun, forEye, forLights, same.Key.Paint, same.Key.SeenThrough));
         }
 
         if (copies.Count == 0) return groups;
@@ -526,7 +526,7 @@ public sealed partial class SceneRenderer : IDisposable
 
         D3D11.SetLayout(_context, _propLayout);
         D3D11.SetPoints(_context, 1, _copies, (uint) Marshal.SizeOf<Copy>());
-        DrawParts(group.Model, group.HiddenParts, vertex, pixel, isForSun, Vector3.One, group.SeenThrough?.Opacity ?? 1, 0, x => D3D11.DrawCopies(_context, (uint) x.CornerCount, (uint) x.FirstCorner, count, first));
+        DrawParts(group.Model, group.HiddenParts, vertex, pixel, isForSun, Vector3.One, group.Paint, group.SeenThrough?.Opacity ?? 1, 0, x => D3D11.DrawCopies(_context, (uint) x.CornerCount, (uint) x.FirstCorner, count, first));
     }
 
     // as it's seen, with the line around it
@@ -565,12 +565,13 @@ public sealed partial class SceneRenderer : IDisposable
     {
         D3D11.SetLayout(_context, _bodyLayout);
         D3D11.SetConstants(_context, 2, _bodies[body]);
-        DrawParts(body.Model, body.HiddenParts, vertex, pixel, isForSun, body.Tint, body.Opacity, body.InWorld.Translation.Z, x => D3D11.DrawIndexed(_context, (uint) x.CornerCount, (uint) x.FirstCorner));
+        DrawParts(body.Model, body.HiddenParts, vertex, pixel, isForSun, body.Tint, body.Paint, body.Opacity, body.InWorld.Translation.Z, x => D3D11.DrawIndexed(_context, (uint) x.CornerCount, (uint) x.FirstCorner));
     }
 
-    private void DrawParts(LoadedModel model, IReadOnlyCollection<string> hidden, IntPtr vertex, IntPtr pixel, bool isForSun, Vector3 tint, float opacity, float feet, Action<ModelPart> draw)
+    private void DrawParts(LoadedModel model, IReadOnlyCollection<string> hidden, IntPtr vertex, IntPtr pixel, bool isForSun, Vector3 tint, ScenePaint paint, float opacity, float feet, Action<ModelPart> draw)
     {
         var parts = PartsOf(model);
+        var (laid, blend) = (new Vector4(paint.Colour.R, paint.Colour.G, paint.Colour.B, Math.Clamp(paint.Strength, 0, 1) * 255) / 255, paint.Blend is { } by ? (int) by + 1 : 0);
         parts.Set(_context);
         D3D11.SetSampler(_context, 0, _wrap);
         D3D11.SetConstants(_context, 3, _partNumbers);
@@ -578,7 +579,7 @@ public sealed partial class SceneRenderer : IDisposable
         {
             if (hidden.Count > 0 && hidden.Contains(part.Name)) continue;
 
-            D3D11.Update<PartNumbers>(_context, _partNumbers, [new PartNumbers(part.Colour * new Vector4(tint, 1), part.HasHoles ? 0.5f : -1, opacity, feet, 0)]);
+            D3D11.Update<PartNumbers>(_context, _partNumbers, [new PartNumbers(part.Colour * new Vector4(tint, 1), part.HasHoles ? 0.5f : -1, opacity, feet, blend, laid)]);
             D3D11.SetShaders(_context, vertex, isForSun && part.HasHoles ? _modelSunPixel : pixel);
             D3D11.SetPicture(_context, 0, PictureOf(model.Pictures.GetValueOrDefault(part.Colours), true, _white));
             D3D11.SetPicture(_context, 1, PictureOf(model.Pictures.GetValueOrDefault(part.Bumps), false, _even));

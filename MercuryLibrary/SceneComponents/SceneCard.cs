@@ -11,7 +11,8 @@ namespace MercuryLibrary.SceneComponents;
 /// </summary>
 /// <param name="picture">
 /// What's on it: one that's drawn from code, or one with an <see cref="PictureBox.ImagePath"/>, whose Viewport, Opacity, Rotate,
-/// colours and tint all count. Change them at any time.
+/// colours and tint all count. Change them at any time. One with a blend mode that brightens (linear or colour dodge, screen, lighten)
+/// is added to what's behind it; the other blend modes do nothing here.
 /// </param>
 /// <param name="area">
 /// What to show of it, in its own pixels around the spot the picture is at. An image fills it: for a balloon 48 pixels wide and

@@ -10,6 +10,8 @@ cbuffer Part : register(b3)
     float HoleAt;       // less of the picture than this is a hole, below 0 for none
     float Opacity;
     float Feet;         // how high up the ground under it is
+    float PaintBlend;   // how the paint mixes: 0 flat, or one more than its place in BlendMode
+    float4 Paint;       // a colour laid over it after the light, as it looks on the screen. a: how much of it
 };
 
 Texture2D Colours : register(t0);
@@ -117,6 +119,40 @@ float3 Own(Seen i)
     return colour.rgb * PartColour.rgb * i.Tint.rgb;
 }
 
+float Grey(float3 c) { return dot(c, float3(0.3, 0.59, 0.11)); }
+
+// the paint over what's there, as a picture's tint is on a flat canvas
+float3 Painted(float3 linearColour)
+{
+    if (Paint.a <= 0) return linearColour;
+
+    float3 a = pow(saturate(linearColour), 1 / 2.2), b = Paint.rgb, o = b;
+    int blend = (int) round(PaintBlend);
+    if (blend == 1) o = a * b;
+    else if (blend == 2) o = a + b - a * b;
+    else if (blend == 3) o = min(a, b);
+    else if (blend == 4) o = max(a, b);
+    else if (blend == 6) o = 1 - min((1 - a) / max(b, 0.001), 1);
+    else if (blend == 7) o = a + b - 1;
+    else if (blend == 8) o = Grey(a) < Grey(b) ? a : b;
+    else if (blend == 9) o = Grey(a) > Grey(b) ? a : b;
+    else if (blend == 10) o = a / max(1 - b, 0.001);
+    else if (blend == 11) o = a + b;
+    else if (blend == 12) o = lerp(2 * a * b, 1 - 2 * (1 - a) * (1 - b), step(0.5, a));
+    else if (blend == 13) o = lerp(a - (1 - 2 * b) * a * (1 - a), a + (2 * b - 1) * (sqrt(a) - a), step(0.5, b));
+    else if (blend == 14) o = lerp(2 * a * b, 1 - 2 * (1 - a) * (1 - b), step(0.5, b));
+    else if (blend == 15) o = lerp(1 - min((1 - a) / max(2 * b, 0.001), 1), a / max(2 - 2 * b, 0.001), step(0.5, b));
+    else if (blend == 16) o = a + 2 * b - 1;
+    else if (blend == 17) o = lerp(min(a, 2 * b), max(a, 2 * b - 1), step(0.5, b));
+    else if (blend == 19) o = abs(a - b);
+    else if (blend == 20) o = a + b - 2 * a * b;
+    else if (blend == 21 || blend == 23) o = b + Grey(a) - Grey(b);
+    else if (blend == 22) o = lerp(Grey(a), a, max(b.r, max(b.g, b.b)) - min(b.r, min(b.g, b.b)));
+    else if (blend == 24) o = a + Grey(b) - Grey(a);
+    else if (blend == 25) o = a - b;
+    return pow(lerp(a, saturate(o), Paint.a), 2.2);
+}
+
 float4 ModelPixel(Seen i, bool isFront : SV_IsFrontFace) : SV_Target
 {
     float3 colour = Own(i);
@@ -130,11 +166,11 @@ float4 ModelPixel(Seen i, bool isFront : SV_IsFrontFace) : SV_Target
     float soft = max(fwidth(light), 0.012);
     float3 shaded = Hsv(colour, -0.017, 1.38, 0.62), bright = Hsv(colour, 0.004, 0.95, 1.12);
     float3 o = lerp(shaded, colour, smoothstep(0.18 - soft, 0.18 + soft, light));
-    return float4(lerp(o, bright, smoothstep(0.62 - soft, 0.62 + soft, light)), Opacity);
+    return float4(Painted(lerp(o, bright, smoothstep(0.62 - soft, 0.62 + soft, light))), Opacity);
 }
 
 // a darker shade of what it goes around
-float4 LinePixel(Seen i) : SV_Target { return float4(Hsv(Own(i), -0.02, 1.3, 0.16), 1); }
+float4 LinePixel(Seen i) : SV_Target { return float4(Painted(Hsv(Own(i), -0.02, 1.3, 0.16)), 1); }
 
 // only for what has holes: anything else writes its depth without a pixel shader
 void ModelSunPixel(SunSeen i) { clip(Colours.Sample(Smooth, i.Uv).a - HoleAt); }

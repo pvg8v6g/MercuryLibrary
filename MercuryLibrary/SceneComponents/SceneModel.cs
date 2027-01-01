@@ -39,6 +39,9 @@ public sealed class SceneModel(LoadedModel model)
     /// <summary>What its colours are multiplied with.</summary>
     public Vector3 Tint { get; set; } = Vector3.One;
 
+    /// <summary>A colour laid over it after the light, as a <see cref="PictureBox"/>'s tint is: a white flash, or somebody turned to stone.</summary>
+    public ScenePaint Paint { get; set; }
+
     /// <summary>How much of it there is, 0 to 1. Less than 1 shows what's behind it, without a shadow or lines, as a prop that isn't placed yet.</summary>
     public float Opacity { get; set; } = 1;
 

@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using MercuryLibrary.CanvasComponents;
 using MercuryLibrary.Direct3D;
+using MercuryLibrary.Enumerations;
 using MercuryLibrary.ImageComponents;
 using Microsoft.Graphics.Canvas;
 using Microsoft.UI;
@@ -72,6 +73,7 @@ public sealed partial class SceneRenderer
     {
         var (camera, size) = (scene.Camera, target.SizeInPixels);
         var eye = new Sight(camera.ViewLens((float) size.Width / size.Height));
+        foreach (var file in scene.ReadyImages) ImageOf(device, file);
         List<SceneCard> shown = [.. scene.Cards.Now.Where(x => x.IsShown)];
         foreach (var falls in scene.Waterfalls.Now)
             if (falls.Update(seconds, camera) is { } mist) shown.Add(mist);
@@ -90,7 +92,7 @@ public sealed partial class SceneRenderer
 
         foreach (var card in shown)
         {
-            var image = ImageOf(device, card.Picture);
+            var image = ImageOf(device, card.Picture.ImagePath);
             if (image is null && card.Picture.ImagePath.Length > 0) continue;
 
             // an image is drawn as big as it is, and the card stretches it
@@ -155,11 +157,11 @@ public sealed partial class SceneRenderer
     }
 
     // nothing until it has been read
-    private CanvasBitmap? ImageOf(CanvasDevice device, PictureBox picture)
+    private CanvasBitmap? ImageOf(CanvasDevice device, string file)
     {
-        if (picture.ImagePath.Length == 0) return null;
+        if (file.Length == 0) return null;
 
-        var path = Path.IsPathRooted(picture.ImagePath) ? picture.ImagePath : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, picture.ImagePath);
+        var path = Path.IsPathRooted(file) ? file : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, file);
         var image = _images.TryGetValue(path, out var kept) ? kept.Image : Task.Run(() => ReadAsync(device, path));
         _images[path] = (image, _frame);
         return image.IsCompletedSuccessfully ? image.Result : null;
@@ -324,8 +326,11 @@ public sealed partial class SceneRenderer
         // as much longer as it looks shorter
         return [Part(top, 0, camera.Up, card.Softness), Part(0, bottom, new Vector3(camera.Up.X, camera.Up.Y, 0) / (camera.ToEye.Z * camera.ToEye.Z), 0)];
 
-        CardShown Part(float from, float to, Vector3 up, float softness) => new(new Vector4(middle - (up * (from + to) / 2), softness), new Vector4(right, 0), new Vector4(up * (to - from) / 2, 0), Vector4.One, new Vector4(0, (from - top) / (bottom - top), 1, (to - top) / (bottom - top)));
+        CardShown Part(float from, float to, Vector3 up, float softness) => new(new Vector4(middle - (up * (from + to) / 2), softness), new Vector4(right, 0), new Vector4(up * (to - from) / 2, 0), new Vector4(1, 1, 1, Brightens(card.Picture) ? 0 : 1), new Vector4(0, (from - top) / (bottom - top), 1, (to - top) / (bottom - top)));
     }
+
+    // it's added to what's behind it instead of covering it
+    private static bool Brightens(PictureBox picture) => picture.BlendMode is BlendMode.LinearDodge or BlendMode.ColorDodge or BlendMode.Screen or BlendMode.Lighten;
 
     // what the waters' splashes throw up, as it stands over where it came from
     private static List<CardShown> Drops(Scene scene, SceneCamera camera, double seconds)

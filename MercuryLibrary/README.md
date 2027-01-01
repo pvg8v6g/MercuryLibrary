@@ -96,6 +96,8 @@ The version before 10.0.0 was 1.0.46. Nothing was left out in between, only the 
   - Land that changes keeps showing as it was until its new shape and pictures are ready, and the old ones are given back at once.
   - Parts of an Effekseer effect no longer go missing at random. Effekseer left some of their values unset.
   - `GameCanvasView` gives the graphics memory of its scenes and effects back as soon as it leaves the screen, and makes them again when it returns.
+  - `Scene.ReadyImages` reads images for `SceneCard`s before they're needed, and a card with a brightening blend mode adds its light to what's behind it.
+  - `SceneModel.Paint` lays a colour over a model after the light, flat or with one of the blend modes, as a `PictureBox`'s tint does.
   - Land up to 40 tiles over the middle of a `SceneCamera`'s view without an opening is always in the picture, not cut off in front, and the edge of a `SceneWater` follows its regions' outlines smoothly.
   - Two programs can load the same Effekseer effect at once.
   - The depth that soft effects fade against is always drawn whole.
