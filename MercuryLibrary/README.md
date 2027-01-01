@@ -83,6 +83,8 @@ The version before 10.0.0 was 1.0.46. Nothing was left out in between, only the 
 
 - 10.4.0
   - `Scene` with a `SceneCamera`, a `SceneSun`, and lists of `SceneLand`, `SceneModel` and `SceneEffect`. `ScenePicture` shows one in a `GameCanvasView`; `SceneRenderer` draws one into a `CanvasRenderTarget` of yours. `LoadedModel.LoadAsync` reads a model; its pictures are read when it first comes near the view, and only the graphics card keeps them.
+  - `SceneModel.Shape` stretches a model or makes it lean, along its own axes: a bridge made longer without getting wider, or one that goes up to a higher bank. Its light, lines, shadows and `Hit` follow.
+  - A world can be moved as a whole, as when a game's next map becomes its middle: the shadows its lights have already stay.
   - `SceneWater` puts a `Water` in a `Scene`, with the same look as in 2D. Its depth comes from whatever stands in it, and its bigger splashes throw up drops (`HasSpray`). `Ready()` works its pictures out ahead, on a thread of your choice, so it doesn't cost a frame when it comes into view.
   - `SceneLight` puts a `PointLight` in a `Scene`: all its settings mean what they do in 2D. Up to 64 show at once. The 8 that light the most of the view cast soft shadows of land, props and characters; the next 24 stop at walls and whatever else stands still, so a lamp indoors doesn't light the street. Whoever carries one (`Carrier`) doesn't stand in its light.
   - `Scene.Darkness` takes a `LightMap` for night and caves, which the lights push back. Effects shine through it.

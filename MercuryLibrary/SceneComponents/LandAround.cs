@@ -69,10 +69,11 @@ internal sealed class LandAround
     {
         if (!ReferenceEquals(Heights, other.Heights) || _beside.Length != other._beside.Length) return false;
 
-        for (var i = 0; i < _beside.Length; i++)
+        // in any order, and a world that's moved as a whole is still the same
+        foreach (var mine in _beside)
         {
-            var (mine, its) = (_beside[i], other._beside[i]);
-            if (!ReferenceEquals(mine.Land, its.Land) || mine.Corner != its.Corner || (!ReferenceEquals(mine.Heights, its.Heights) && !IsSameStrip(mine, its.Heights))) return false;
+            var its = Array.Find(other._beside, x => ReferenceEquals(x.Land, mine.Land));
+            if (its.Land is null || Vector3.DistanceSquared(mine.Corner, its.Corner) > 0.0001f || (!ReferenceEquals(mine.Heights, its.Heights) && !IsSameStrip(mine, its.Heights))) return false;
         }
 
         return true;

@@ -21,9 +21,16 @@ SamplerState Smooth : register(s0);
 struct ModelPoint { float3 At : POSITION; float3 Normal : NORMAL; float4 Tangent : TANGENT; float2 Uv : TEXCOORD; };
 struct BodyPoint { ModelPoint Model; float4 Weights : WEIGHTS; uint4 Bone : BONES; };
 
-// where a copy stands and its size, its turn as a quaternion, and what it's coloured with
-struct PropPoint { ModelPoint Model; float4 Place : PLACE; float4 Turn : TURN; float4 Tint : TINT; };
+// how far east, north and up every point of a copy gets, and what it's coloured with
+struct PropPoint { ModelPoint Model; float4 East : EAST; float4 North : NORTH; float4 Up : UP; float4 Tint : TINT; };
 struct Seen { float4 Place : SV_Position; float3 World : WORLD; float3 Normal : NORMAL; float4 Tangent : TANGENT; float2 Uv : TEXCOORD; float4 Tint : TINT; };
+
+// which way a surface faces after a turn, a size and any stretch or lean
+float3 Faced(float3 normal, float3x3 m)
+{
+    float3 a = cross(m[1], m[2]), b = cross(m[2], m[0]), c = cross(m[0], m[1]);
+    return normalize((normal.x * a + normal.y * b + normal.z * c) * (dot(m[0], a) < 0 ? -1 : 1));
+}
 
 Seen Posed(BodyPoint p)
 {
@@ -33,7 +40,7 @@ Seen Posed(BodyPoint p)
     if (!any(p.Weights)) m = Bones[0];
     Seen o;
     o.World = mul(float4(p.Model.At, 1), m).xyz;
-    o.Normal = normalize(mul(p.Model.Normal, (float3x3) m));
+    o.Normal = Faced(p.Model.Normal, (float3x3) m);
     o.Tangent = float4(normalize(mul(p.Model.Tangent.xyz, (float3x3) m)), p.Model.Tangent.w);
     o.Uv = p.Model.Uv;
     o.Tint = 1;
@@ -41,14 +48,13 @@ Seen Posed(BodyPoint p)
     return o;
 }
 
-float3 Turned(float3 v, float4 q) { return v + 2 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
-
 Seen Placed(PropPoint p)
 {
     Seen o;
-    o.World = Turned(p.Model.At, p.Turn) * p.Place.w + p.Place.xyz;
-    o.Normal = Turned(p.Model.Normal, p.Turn);
-    o.Tangent = float4(Turned(p.Model.Tangent.xyz, p.Turn), p.Model.Tangent.w);
+    float3x3 m = transpose(float3x3(p.East.xyz, p.North.xyz, p.Up.xyz));
+    o.World = mul(p.Model.At, m) + float3(p.East.w, p.North.w, p.Up.w);
+    o.Normal = Faced(p.Model.Normal, m);
+    o.Tangent = float4(normalize(mul(p.Model.Tangent.xyz, m)), p.Model.Tangent.w);
     o.Uv = p.Model.Uv;
     o.Tint = p.Tint;
     o.Place = mul(float4(o.World, 1), View);

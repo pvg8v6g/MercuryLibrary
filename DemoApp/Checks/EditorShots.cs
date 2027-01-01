@@ -73,8 +73,9 @@ internal static class EditorShots
         // the models against the picture of each one alone in front of nothing
         scene.Lands.Set([]);
         (scene.Brush, scene.LineWidth) = (null, 0);
-        foreach (var (name, model) in new[] { ("tree", trunk), ("body", body), ("zone", zone) })
+        foreach (var (name, model) in new[] { ("tree", trunk), ("body", body), ("zone", zone), ("tree stretched and leaning", trunk), ("body stretched and leaning", body) })
         {
+            if (name.Contains("leaning")) model.Shape = Matrix4x4.CreateScale(0.8f, 1.7f, 1.1f) * new Matrix4x4(1, 0, 0, 0, 0, 1, 0.3f, 0, 0, 0, 1, 0, 0, 0, 0, 1);
             (model.Opacity, model.IsSeenThrough) = (1, false);
             scene.Models.Set([model]);
             using var target = new CanvasRenderTarget(CanvasDevice.GetSharedDevice(), Width, Height, 96);

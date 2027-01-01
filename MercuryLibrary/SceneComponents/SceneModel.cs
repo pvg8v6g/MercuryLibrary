@@ -33,6 +33,12 @@ public sealed class SceneModel(LoadedModel model)
 
     public float Size { get; set; } = 1;
 
+    /// <summary>
+    /// A stretch or a lean, after the size and before the turn, so along the axes it has in its file: a bridge made longer without
+    /// getting wider, or one that goes up to a higher bank while its posts stay upright. None by default. It holds no move.
+    /// </summary>
+    public Matrix4x4 Shape { get; set; } = Matrix4x4.Identity;
+
     /// <summary>The motions it's in, each laid over the ones before. None leaves it at rest. Set a new list rather than change this one.</summary>
     public IReadOnlyList<MotionLayer> Motions { get; set; } = [];
 
@@ -99,7 +105,7 @@ public sealed class SceneModel(LoadedModel model)
 
         way = Vector3.Normalize(way);
         var middle = Vector3.Transform(Model.Middle, InWorld);
-        var reach = Model.Reach * Size * (Motions.Count > 0 ? MostReach : 1);
+        var reach = Reach;
         if (Vector3.Cross(middle - from, way).Length() > reach || Vector3.Dot(middle - from, way) < -reach) return null;
 
         // the line as the model has it at rest, which a pose that moves its points does without
@@ -133,7 +139,7 @@ public sealed class SceneModel(LoadedModel model)
                 var v = Vector3.Dot(way, up) / flat;
                 if (v < 0 || u + v > 1) continue;
 
-                // a turn and a size don't change how far along it is, as the way was shrunk with the model
+                // where it stands and its shape don't change how far along it is, as the way was shrunk with the model
                 var along = Vector3.Dot(toC, up) / flat;
                 if (along < 0 || along >= nearest) continue;
 
@@ -168,7 +174,25 @@ public sealed class SceneModel(LoadedModel model)
     // a motion can reach further than the model does at rest
     internal const float MostReach = 1.6f;
 
-    internal Matrix4x4 InWorld => Matrix4x4.CreateScale(Size) * Matrix4x4.CreateFromQuaternion(Turn) * Matrix4x4.CreateTranslation(At);
+    // how far from its middle it can be, in any motion
+    internal float Reach => ReachAtRest * (Motions.Count > 0 ? MostReach : 1);
+
+    internal float ReachAtRest => Model.Reach * Size * Widest;
+
+    // at least as much as its shape stretches anything, and exactly that when it only stretches
+    internal float Widest
+    {
+        get
+        {
+            if (Shape.IsIdentity) return 1;
+
+            var (x, y, z) = (Vector3.Abs(new Vector3(Shape.M11, Shape.M12, Shape.M13)), Vector3.Abs(new Vector3(Shape.M21, Shape.M22, Shape.M23)), Vector3.Abs(new Vector3(Shape.M31, Shape.M32, Shape.M33)));
+            var down = x + y + z;
+            return MathF.Sqrt(Math.Max(Vector3.Dot(x, Vector3.One), Math.Max(Vector3.Dot(y, Vector3.One), Vector3.Dot(z, Vector3.One))) * Math.Max(down.X, Math.Max(down.Y, down.Z)));
+        }
+    }
+
+    internal Matrix4x4 InWorld => Matrix4x4.CreateScale(Size) * Shape * Matrix4x4.CreateFromQuaternion(Turn) * Matrix4x4.CreateTranslation(At);
 
     // what every point held by a bone goes through, for the shader
     internal ReadOnlySpan<Matrix4x4> Pose()

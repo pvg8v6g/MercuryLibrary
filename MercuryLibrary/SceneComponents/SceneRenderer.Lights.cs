@@ -126,13 +126,12 @@ public sealed partial class SceneRenderer
             var (at, reach, isStill) = (light.At, light.Reach, number >= MostCasting);
             SceneLand[] near = [.. lands.Where(x => IsNear(x.Box))];
             SceneModel[] moving = isStill ? [] : [.. bodies.Where(Casts)], standing = [.. props.Where(Casts)];
-            var hash = new HashCode();
-            hash.Add(at);
-            hash.Add(reach);
-            foreach (var land in near) hash.Add(RuntimeHelpers.GetHashCode(PartsOf(land).Shape(land, lands, true)));
-            foreach (var land in near) hash.Add((land.At, land.HasStones));
-            foreach (var model in standing) hash.Add((model.At, model.Turn, model.Size, RuntimeHelpers.GetHashCode(model.Model), RuntimeHelpers.GetHashCode(model.HiddenParts)));
-            var around = hash.ToHashCode();
+
+            // what's round it from where it is, in any order: a world that's moved as a whole, as a game does when its next map
+            // becomes the middle, looks the same to it
+            var around = reach.GetHashCode();
+            foreach (var land in near) around += HashCode.Combine(From(land.At), land.HasStones, RuntimeHelpers.GetHashCode(PartsOf(land).Shape(land, lands, true)));
+            foreach (var model in standing) around += HashCode.Combine(From(model.At), model.Turn, model.Size, model.Shape, RuntimeHelpers.GetHashCode(model.Model), RuntimeHelpers.GetHashCode(model.HiddenParts));
             var isNew = !_casting.TryGetValue(light, out var before) || before.Around != around;
             var slot = _casting.ContainsKey(light) ? before.Slot : Enumerable.Range(0, isStill ? MostStill : MostCasting).First(x => _casting.Values.All(c => c.Slot != x || c.IsStill != isStill));
             var hadBody = isNew ? new bool[6] : before.HadBody;
@@ -153,15 +152,17 @@ public sealed partial class SceneRenderer
 
             continue;
 
+            (int, int, int) From(Vector3 spot) => ((int) MathF.Round((spot.X - at.X) * 500), (int) MathF.Round((spot.Y - at.Y) * 500), (int) MathF.Round((spot.Z - at.Z) * 500));
+
             bool IsNear((Vector3 Low, Vector3 High) box) => Vector3.DistanceSquared(Vector3.Clamp(at, box.Low, box.High), at) < reach * reach;
 
             bool Casts(SceneModel x) => x is { HasShadow: true, Opacity: >= 1 } && !ReferenceEquals(x, light.Carrier) &&
-                                        Vector3.Distance(Vector3.Transform(x.Model.Middle, x.InWorld), at) < reach + (x.Model.Reach * x.Size * (x.Motions.Count > 0 ? SceneModel.MostReach : 1));
+                                        Vector3.Distance(Vector3.Transform(x.Model.Middle, x.InWorld), at) < reach + x.Reach;
         }
 
         return all;
 
-        bool IsAround(SceneModel x) => Vector3.Distance(x.At, middle) < far + (x.Model.Reach * x.Size * 2) + x.Model.Middle.Length() * x.Size;
+        bool IsAround(SceneModel x) => Vector3.Distance(x.At, middle) < far + (x.ReachAtRest * 2) + (x.Model.Middle.Length() * x.Size * x.Widest);
 
         void Forget(bool isStill)
         {

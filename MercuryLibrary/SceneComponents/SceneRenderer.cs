@@ -61,7 +61,7 @@ public sealed partial class SceneRenderer : IDisposable
 
     // one of many props that look the same, as the shader takes it
     [StructLayout(LayoutKind.Sequential)]
-    private readonly record struct Copy(Vector3 At, float Size, Quaternion Turn, Vector4 Tint);
+    private readonly record struct Copy(Vector4 East, Vector4 North, Vector4 Up, Vector4 Tint);
 
     // props drawn in one go: how many there are for the sun and for the camera, one after the other in the copies
     private readonly record struct Group(LoadedModel Model, IReadOnlyCollection<string> HiddenParts, bool IsThin, uint First, uint ForSun, uint ForEye, (uint First, uint Count)[] ForLights, ScenePaint Paint, SceneModel? SeenThrough);
@@ -144,6 +144,13 @@ public sealed partial class SceneRenderer : IDisposable
         public void Dispose()
         {
             ReleaseOverlay();
+
+            // its own pictures go with it, the textures it shares with other land stay a while
+            Ground.Of(null, false);
+            Detail.Of(null, false);
+            Cover.Of(null, false);
+            Shares.Of(null, false);
+            GroundShares.Of(null, false);
             if (_making is not null) _making.GetAwaiter().GetResult().Dispose();
             _making = null;
             _shape?.Dispose();
@@ -369,7 +376,7 @@ public sealed partial class SceneRenderer : IDisposable
                 }
             }
 
-            foreach (var model in models.Where(x => x is { IsShown: true, Opacity: > 0 } && Sees(eye, x))) Add(Vector3.Transform(model.Model.Middle, model.InWorld), model.Model.Reach * model.Size);
+            foreach (var model in models.Where(x => x is { IsShown: true, Opacity: > 0 } && Sees(eye, x))) Add(Vector3.Transform(model.Model.Middle, model.InWorld), model.ReachAtRest);
 
             void Ground(SceneLand land, float x, float y)
             {
@@ -526,7 +533,7 @@ public sealed partial class SceneRenderer : IDisposable
     }
 
     private static bool Sees(Sight sight, SceneModel model) =>
-        sight.Sees(Vector3.Transform(model.Model.Middle, model.InWorld), model.Model.Reach * model.Size * (model.Motions.Count > 0 ? SceneModel.MostReach : 1));
+        sight.Sees(Vector3.Transform(model.Model.Middle, model.InWorld), model.Reach);
 
     // props that look the same, drawn in one go, with where each one stands put on the graphics card
     private List<Group> Gather(List<SceneModel> props, Sight eye, Sight sun, bool hasShadows, List<LightSide> casting)
@@ -568,7 +575,11 @@ public sealed partial class SceneRenderer : IDisposable
         D3D11.Update<Copy>(_context, _copies, CollectionsMarshal.AsSpan(copies));
         return groups;
 
-        static Copy Copied(SceneModel x) => new(x.At, x.Size, x.Turn, new Vector4(x.Tint, 1));
+        static Copy Copied(SceneModel x)
+        {
+            var place = x.InWorld;
+            return new Copy(new Vector4(place.M11, place.M21, place.M31, place.M41), new Vector4(place.M12, place.M22, place.M32, place.M42), new Vector4(place.M13, place.M23, place.M33, place.M43), new Vector4(x.Tint, 1));
+        }
     }
 
     private void DrawProps(Group group, IntPtr vertex, IntPtr pixel, bool isForSun) =>
@@ -798,7 +809,7 @@ public sealed partial class SceneRenderer : IDisposable
             new("POSITION", D3D11.FormatFloat3, 0), new("NORMAL", D3D11.FormatFloat3, 12), new("TANGENT", D3D11.FormatFloat4, 24), new("TEXCOORD", D3D11.FormatFloat2, 40)
         ];
         (_bodyVertex, _bodyLayout) = Vertex("BodyVertex", [.. model, new("WEIGHTS", D3D11.FormatFloat4, 48), new("BONES", D3D11.FormatBytes4, 64)]);
-        (_propVertex, _propLayout) = Vertex("PropVertex", [.. model, new("PLACE", D3D11.FormatFloat4, 0, true), new("TURN", D3D11.FormatFloat4, 16, true), new("TINT", D3D11.FormatFloat4, 32, true)]);
+        (_propVertex, _propLayout) = Vertex("PropVertex", [.. model, new("EAST", D3D11.FormatFloat4, 0, true), new("NORTH", D3D11.FormatFloat4, 16, true), new("UP", D3D11.FormatFloat4, 32, true), new("TINT", D3D11.FormatFloat4, 48, true)]);
         (_landVertex, _landLayout) = Vertex("LandVertex", [new("POSITION", D3D11.FormatFloat3, 0), new("NORMAL", D3D11.FormatFloat3, 12), new("BORROWED", D3D11.FormatFloat2, 24)]);
         (_bodySun, _bodyLine, _bodyHidden) = (VertexOnly("BodySunVertex"), VertexOnly("BodyLineVertex"), VertexOnly("BodyHiddenVertex"));
         (_bodyHiddenLine, _bodyHiddenEdge) = (VertexOnly("BodyHiddenLineVertex"), VertexOnly("BodyHiddenEdgeVertex"));
