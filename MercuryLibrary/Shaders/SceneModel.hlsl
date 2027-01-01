@@ -8,6 +8,7 @@ cbuffer Part : register(b3)
 {
     float4 PartColour;
     float HoleAt;       // less of the picture than this is a hole, below 0 for none
+    float Opacity;
 };
 
 Texture2D Colours : register(t0);
@@ -120,7 +121,7 @@ float4 ModelPixel(Seen i, bool isFront : SV_IsFrontFace) : SV_Target
     float soft = max(fwidth(light), 0.012);
     float3 shaded = Hsv(colour, -0.017, 1.38, 0.62), bright = Hsv(colour, 0.004, 0.95, 1.12);
     float3 o = lerp(shaded, colour, smoothstep(0.18 - soft, 0.18 + soft, light));
-    return float4(lerp(o, bright, smoothstep(0.62 - soft, 0.62 + soft, light)), 1);
+    return float4(lerp(o, bright, smoothstep(0.62 - soft, 0.62 + soft, light)), Opacity);
 }
 
 // a darker shade of what it goes around

@@ -20,6 +20,9 @@ internal sealed class ScenePictures(IntPtr device)
     // pictures that belong together in one array are known by the list they're in
     private readonly Dictionary<(object Made, bool IsColour), Kept> _kept = [];
 
+    // pictures that something else has come in place of
+    private readonly HashSet<(object Made, bool IsColour)> _replaced = [];
+
     // what a byte of the screen's colours is as light, and back
     private static readonly float[] Light = [.. Enumerable.Range(0, 256).Select(x => x / 255f).Select(x => x <= 0.04045f ? x / 12.92f : MathF.Pow((x + 0.055f) / 1.055f, 2.4f))];
     private static readonly byte[] Screen = [.. Enumerable.Range(0, 16384).Select(x => x / 16383f).Select(x => (byte) (((x <= 0.0031308f ? x * 12.92f : (1.055f * MathF.Pow(x, 1 / 2.4f)) - 0.055f) * 255) + 0.5f))];
@@ -33,8 +36,6 @@ internal sealed class ScenePictures(IntPtr device)
     public IntPtr Of(TerrainImage picture, bool isLight) => Ready(picture, isLight).GetAwaiter().GetResult();
 
     public IntPtr OfRocks(IReadOnlyList<RockTexture> kinds) => ReadyRocks(kinds).GetAwaiter().GetResult();
-
-    public IntPtr OfShares(IReadOnlyList<TerrainImage> shares) => ReadyShares(shares).GetAwaiter().GetResult();
 
     public Task<IntPtr> Ready(TerrainImage picture, bool isLight) => Ready(picture, isLight, () => Make([picture], isLight, false));
 
@@ -117,6 +118,28 @@ internal sealed class ScenePictures(IntPtr device)
         }
     }
 
+    /// <summary>Gives a picture back at the end of this frame, unless someone else shows it.</summary>
+    public void Replaced(object made, bool isLight) => _replaced.Add((made, isLight));
+
+    /// <summary>Gives back what was replaced. While land is painted there's a new picture every few frames.</summary>
+    public void GiveBackReplaced()
+    {
+        if (_replaced.Count == 0) return;
+
+        foreach (var key in _replaced.ToArray())
+        {
+            if (_kept.TryGetValue(key, out var kept) && kept.Used < Frame)
+            {
+                if (!kept.View.IsCompleted) continue;
+
+                _kept.Remove(key);
+                Release(kept);
+            }
+
+            if (kept is null || kept.Used < Frame) _replaced.Remove(key);
+        }
+    }
+
     /// <summary>Gives back what nobody has asked for in this many frames.</summary>
     public void GiveBack(long frames)
     {
@@ -132,6 +155,7 @@ internal sealed class ScenePictures(IntPtr device)
     {
         foreach (var kept in _kept.Values) Release(kept);
         _kept.Clear();
+        _replaced.Clear();
     }
 
     private static void Release(Kept kept)

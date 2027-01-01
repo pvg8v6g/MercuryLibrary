@@ -23,6 +23,9 @@ public sealed class Scene
 
     public SceneList<SceneEffect> Effects { get; } = new();
 
+    /// <summary>The ring of a brush on the land. None without.</summary>
+    public SceneBrush? Brush { get; set; }
+
     /// <summary>How wide the dark lines around models are, in tiles. 0 leaves them out.</summary>
     public float LineWidth { get; set; } = 0.0087f;
 

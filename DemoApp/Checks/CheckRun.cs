@@ -50,6 +50,10 @@ internal static class CheckRun
                     await FlatWater.RunAsync(beds, to);
                     await File.WriteAllTextAsync(report, "Done.");
                     break;
+                // what an editor shows over land, what's under its pointer, and how quick land is while it's painted
+                case ["--editor", var game, var assets, var lands, _]:
+                    await File.WriteAllLinesAsync(report, await EditorShots.RunAsync(game, assets, lands, to));
+                    break;
                 default:
                     await File.WriteAllTextAsync(report, $"Nothing known by {string.Join(' ', args)}.");
                     break;

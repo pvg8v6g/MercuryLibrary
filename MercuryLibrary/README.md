@@ -84,6 +84,8 @@ The version before 10.0.0 was 1.0.46. Nothing was left out in between, only the 
 - 10.4.0
   - `Scene` with a `SceneCamera`, a `SceneSun`, and lists of `SceneLand`, `SceneModel` and `SceneEffect`. `ScenePicture` shows one in a `GameCanvasView`; `SceneRenderer` draws one into a `CanvasRenderTarget` of yours. `LoadedModel.LoadAsync` reads a model with its pictures.
   - `SceneWater` puts a `Water` in a `Scene`, with the same look as in 2D. Its depth comes from whatever stands in it. Waterfalls and spray aren't drawn in a scene yet.
+  - For map editors: `SceneLand.Overlay` lays a see-through picture over the land and may change every frame, `Scene.Brush` shows a brush's ring that follows the ground, `SceneLand.Hit` and `SceneModel.Hit` find what's under the pointer, and `SceneModel.Opacity` shows a model half there.
+  - Land that changes keeps showing as it was until its new shape and pictures are ready, and the old ones are given back at once.
   - Parts of an Effekseer effect no longer go missing at random. Effekseer left some of their values unset.
   - Two programs can load the same Effekseer effect at once.
   - The depth that soft effects fade against is always drawn whole.
@@ -846,6 +848,16 @@ Sprites.Add(new ScenePicture(scene));   // and the sprites after it lie over it
 
 // where something is on the picture, for a name over a head
 var spot = scene.Camera.ToPicture(body.PlaceOf("Head")!.Value.Translation, width, height);
+
+// what's under the pointer: a spot on the land, and how far along the look a model is
+var (from, way) = scene.Camera.FromPicture(pointer, width, height);
+var ground = land.Hit(from, way);
+var along = tree.Hit(from, way);   // goes between its leaves
+
+// a brush 3 tiles across, its stroke over the land, and a prop that isn't placed yet
+scene.Brush = ground is { } g ? new SceneBrush(new Vector2(g.X, g.Y), 3) : null;
+land.Overlay = new TerrainImage(504, 504, strokePixels);
+newProp.Opacity = 0.5f;
 ```
 
 ### Dependencies

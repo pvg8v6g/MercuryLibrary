@@ -232,9 +232,12 @@ internal static unsafe class D3D11
         return result;
     }
 
-    public static IntPtr CreateBlend(IntPtr device, uint from, uint to)
+    // only the depth is written
+    public static IntPtr CreateNoColor(IntPtr device) => CreateBlend(device, BlendOne, BlendOne, 0);
+
+    public static IntPtr CreateBlend(IntPtr device, uint from, uint to, byte mask = 15)
     {
-        var desc = new BlendDesc { On = 1, From = from, To = to, Operation = 1, FromAlpha = BlendOne, ToAlpha = BlendInverseSourceAlpha, AlphaOperation = 1, WriteMask = 15 };
+        var desc = new BlendDesc { On = 1, From = from, To = to, Operation = 1, FromAlpha = BlendOne, ToAlpha = BlendInverseSourceAlpha, AlphaOperation = 1, WriteMask = mask };
         IntPtr result;
         Check(((delegate* unmanaged[Stdcall]<IntPtr, BlendDesc*, IntPtr*, int>) Method(device, 20))(device, &desc, &result));
         return result;

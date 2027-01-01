@@ -79,7 +79,7 @@ internal static class LandShots
         return 0;
     }
 
-    private static SceneLand Read(string path, TerrainImage grass, RockTexture[] kinds)
+    public static SceneLand Read(string path, TerrainImage grass, RockTexture[] kinds)
     {
         var place = Path.GetFileNameWithoutExtension(path).Split('_').Select(int.Parse).ToArray();
         using var file = new BinaryReader(File.OpenRead(path));

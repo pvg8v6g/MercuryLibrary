@@ -17,6 +17,9 @@ public sealed class SceneLand
     /// <summary>A sharper picture of a part of it.</summary>
     public GroundDetail? Detail { get; set; }
 
+    /// <summary>A see-through picture over all of it, one copy from straight above, such as a brush stroke. It may change every frame.</summary>
+    public TerrainImage? Overlay { get; set; }
+
     /// <summary>Where its north west corner is, at a height of 0.</summary>
     public Vector3 At { get; set; }
 
@@ -29,6 +32,19 @@ public sealed class SceneLand
     public float Shading { get; set; } = 1;
 
     public bool IsShown { get; set; } = true;
+
+    /// <summary>Where a line first meets the ground, as <see cref="SceneCamera.FromPicture"/> gives one. Null when it never does.</summary>
+    public Vector3? Hit(Vector3 from, Vector3 way)
+    {
+        if (Heights is not { } heights || way == Vector3.Zero) return null;
+
+        // long enough to go through all of it from anywhere
+        var (low, high) = Box;
+        var to = from + (Vector3.Normalize(way) * (Vector3.Distance(from, (low + high) / 2) + Vector3.Distance(low, high)));
+        return heights.Hit(OnLand(from), OnLand(to)) is { } spot ? At + (new Vector3(spot.X, -spot.Z, spot.Y) / PixelsPerTile) : null;
+
+        Vector3 OnLand(Vector3 x) => new Vector3(x.X - At.X, x.Z - At.Z, At.Y - x.Y) * PixelsPerTile;
+    }
 
     // what it fits in, in the world
     internal (Vector3 Low, Vector3 High) Box => Heights is { } heights
