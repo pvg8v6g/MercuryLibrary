@@ -60,6 +60,9 @@ public sealed class SceneWater(Water water)
         water.Heights = new SceneHeights(columns, rows, levels);
     }
 
+    /// <summary>Works out now what it takes to show it, on whatever thread this is, instead of when it first comes into view.</summary>
+    public void Ready() => Water.Shown(0);
+
     /// <summary>How high the surface is at a spot of the world, in tiles. None where there's no water, not even under the ground.</summary>
     public float? SurfaceAt(float x, float y) => water.SurfaceAt(InWater(x, y).X, InWater(x, y).Y) is { } level ? At.Z + (level * TilesPerLevel) : null;
 

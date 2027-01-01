@@ -19,6 +19,9 @@ public sealed partial class SceneRenderer
     private const int MostCards = 256;
     private const int MostRows = 12;
 
+    // how many pieces a waterfall is made of from one end of its edge to the other
+    private const int EdgeParts = 12;
+
     #endregion
 
     #region Structures
@@ -225,13 +228,14 @@ public sealed partial class SceneRenderer
                     LipBrightness = MathF.Max(look.LipBrightness, 0), SheetColor = look.SheetColor, StreakColor = look.StreakColor, Strength = Math.Clamp(look.Strength, 0, 1), Seed = RuntimeHelpers.GetHashCode(look) % 997 * 1.37f
                 }
             ]);
-            Span<byte> numbers = stackalloc byte[Unsafe.SizeOf<FallsPlace>() + (Unsafe.SizeOf<Vector4>() * MostRows)];
+            Span<byte> numbers = stackalloc byte[Unsafe.SizeOf<FallsPlace>() + (Unsafe.SizeOf<Vector4>() * (MostRows + EdgeParts + 1))];
             numbers.Clear();
-            MemoryMarshal.Write(numbers, new FallsPlace(view, new Vector4(falls.Left, 0), new Vector4(falls.Right - falls.Left, 0), new Vector4(camera.ToEye * falls.Nearer, 0), new Vector4(_width, _height, falls.Size.X, rows.Count)));
+            MemoryMarshal.Write(numbers, new FallsPlace(view, new Vector4(falls.Left, 1 / MathF.Max(falls.Drop, 0.01f)), new Vector4(falls.Right - falls.Left, 0), new Vector4(camera.ToEye * falls.Nearer, 0), new Vector4(_width, _height, falls.Size.X, rows.Count)));
             var places = MemoryMarshal.Cast<byte, Vector4>(numbers[Unsafe.SizeOf<FallsPlace>()..]);
             for (var i = 0; i < rows.Count; i++) places[i] = new Vector4(rows[i].From, rows[i].Down);
+            for (var i = 0; i <= EdgeParts; i++) places[MostRows + i] = new Vector4(falls.EdgeAt(i / (float) EdgeParts), 0);
             D3D11.Update<byte>(_context, _fallsPlace, numbers);
-            D3D11.Draw(_context, (uint) (rows.Count - 1) * 6);
+            D3D11.Draw(_context, (uint) ((rows.Count - 1) * 6 * EdgeParts));
         }
 
         EndFlat();

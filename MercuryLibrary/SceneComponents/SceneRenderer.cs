@@ -255,8 +255,8 @@ public sealed partial class SceneRenderer : IDisposable
         SceneModel[] forEye = [.. inView.Where(x => x.Opacity >= 1)];
         foreach (var body in forSun.Union(inView).Union(casting.SelectMany(x => x.Bodies))) Pose(body);
 
-        // land near the view stays on the graphics card, the rest of a big world doesn't
-        foreach (var gone in _lands.Keys.Except(lands.Where(x => eyeSees.Sees(x, KeptLand))).ToArray())
+        // land near the view stays on the graphics card, and what throws a shadow into it. The rest of a big world doesn't
+        foreach (var gone in _lands.Keys.Except(lands.Where(x => eyeSees.Sees(x, KeptLand) || sunSees.Sees(x, 0))).ToArray())
         {
             _lands[gone].Dispose();
             _lands.Remove(gone);
@@ -273,7 +273,7 @@ public sealed partial class SceneRenderer : IDisposable
             }
         }
 
-        Ready(lands, scene.Models.Now, eyeSees);
+        Ready(lands, scene.Models.Now, eyeSees, sunSees);
         D3D11.Update<Frame>(_context, _frameNumbers, [frame]);
         D3D11.SetConstants(_context, 1, _frameNumbers);
         D3D11.SetSampler(_context, 8, _shadow);
@@ -286,7 +286,7 @@ public sealed partial class SceneRenderer : IDisposable
         D3D11.SetDepthState(_context, _deep, Solid);
         if (sun.HasShadows)
         {
-            DrawLands([.. lands.Where(x => sunSees.Sees(x, 0))], lands, true, sunSees, null);
+            DrawLands([.. lands.Where(x => sunSees.Sees(x, 0) && (_frame == 1 || _lands.ContainsKey(x) || eyeSees.Sees(x, 0)))], lands, true, sunSees, null, _frame == 1 ? null : eyeSees);
             D3D11.SetRasterizer(_context, _both);
             foreach (var body in forSun) DrawBody(body, _bodySun, IntPtr.Zero, true);
             foreach (var group in groups) DrawProps(group, _propSun, IntPtr.Zero, true);
@@ -345,7 +345,7 @@ public sealed partial class SceneRenderer : IDisposable
     // steps and it moves by whole pixels, or the shadows would flicker while the camera moves
     private static (Matrix4x4 View, Vector3 To, float Deep) SunView(SceneCamera camera, SceneSun sun, float aspect, SceneLand[] lands, IReadOnlyList<SceneModel> models)
     {
-        const float sizeStep = 4, deepStep = 8, toCasters = 40, room = 2;
+        const float sizeStep = 4, deepStep = 8, toCasters = 40;
         var to = Vector3.Normalize(sun.To);
         var turned = Matrix4x4.CreateLookAt(to, Vector3.Zero, MathF.Abs(to.Z) > 0.999f ? Vector3.UnitY : Vector3.UnitZ);
         var middle = Vector3.Transform(camera.Middle, turned);
@@ -353,22 +353,32 @@ public sealed partial class SceneRenderer : IDisposable
         var (low, high) = (middle - new Vector3(least), middle + new Vector3(least));
         if (sun.HasShadows)
         {
-            var (eye, step) = (new Sight(camera.ViewLens(aspect)), MathF.Max(1, camera.Tall / 12));
+            var (eye, step) = (new Sight(camera.ViewLens(aspect)), MathF.Max(2, camera.Tall / 12));
             foreach (var land in lands.Where(x => eye.Sees(x, 0)))
             {
                 var (from, until) = land.Box;
-                for (var y = from.Y; y <= until.Y; y += step)
-                for (var x = from.X; x <= until.X; x += step)
+                var part = step * 6;
+                for (var top = from.Y; top <= until.Y; top += part)
+                for (var left = from.X; left <= until.X; left += part)
                 {
-                    var ground = land.Heights!.GroundAt((x - land.At.X) * land.PixelsPerTile, (land.At.Y - y) * land.PixelsPerTile);
-                    var spot = new Vector3(x, y, land.At.Z + (ground / land.PixelsPerTile));
-                    if (float.IsNaN(ground) || !eye.Sees(spot, step)) continue;
+                    // most of a big land isn't in view
+                    if (!eye.Sees(new Vector3(left, top, from.Z), new Vector3(left + part, top + part, until.Z), 0)) continue;
 
-                    Add(spot, room);
+                    for (var y = top; y < top + part && y <= until.Y; y += step)
+                    for (var x = left; x < left + part && x <= until.X; x += step) Ground(land, x, y);
                 }
             }
 
             foreach (var model in models.Where(x => x is { IsShown: true, Opacity: > 0 } && Sees(eye, x))) Add(Vector3.Transform(model.Model.Middle, model.InWorld), model.Model.Reach * model.Size);
+
+            void Ground(SceneLand land, float x, float y)
+            {
+                var ground = land.Heights!.GroundAt((x - land.At.X) * land.PixelsPerTile, (land.At.Y - y) * land.PixelsPerTile);
+                var spot = new Vector3(x, y, land.At.Z + (ground / land.PixelsPerTile));
+                if (float.IsNaN(ground) || !eye.Sees(spot, step)) return;
+
+                Add(spot, step);
+            }
 
             (low, high) = (Vector3.Max(low, middle - new Vector3(MostSunWide / 2)), Vector3.Min(high, middle + new Vector3(MostSunWide / 2)));
         }
@@ -396,15 +406,17 @@ public sealed partial class SceneRenderer : IDisposable
     #region Land
 
     // what's near the view is made on other threads before it's seen
-    private void Ready(SceneLand[] lands, SceneModel[] models, Sight eye)
+    private void Ready(SceneLand[] lands, SceneModel[] models, Sight eye, Sight sun)
     {
         _pictures!.Frame = _frame;
-        foreach (var land in lands.Where(x => eye.Sees(x, KeptLand)))
+        foreach (var land in lands.Where(x => eye.Sees(x, KeptLand) || sun.Sees(x, 0)))
         {
             // a few at a time, or they'd take the graphics card from the picture that's being drawn
             if (_lands.Values.Count(x => x.IsMaking) + _pictures.Unfinished > MostMaking && !_lands.ContainsKey(land)) continue;
 
             _ = PartsOf(land).Shape(land, lands, false);
+            if (!eye.Sees(land, KeptLand)) continue;
+
             _ = Pictures(land, false);
             if (land.Rock is { Kinds.Count: > 0 } rock) _ = _pictures.ReadyRocks(rock.Kinds);
             if (land.Surface is { Textures.Count: > 0 } surface) _ = _pictures.ReadyAll(surface.Textures);
@@ -445,7 +457,7 @@ public sealed partial class SceneRenderer : IDisposable
         static IntPtr Or(IntPtr view, IntPtr without) => view == IntPtr.Zero ? without : view;
     }
 
-    private void DrawLands(SceneLand[] lands, SceneLand[] all, bool isForSun, Sight sight, SceneBrush? brush)
+    private void DrawLands(SceneLand[] lands, SceneLand[] all, bool isForSun, Sight sight, SceneBrush? brush, Sight? waitsFor = null)
     {
         if (lands.Length == 0) return;
 
@@ -458,7 +470,10 @@ public sealed partial class SceneRenderer : IDisposable
         foreach (var land in lands)
         {
             var parts = PartsOf(land);
-            var shape = parts.Shape(land, all, true)!;
+
+            // nobody waits for land that's only there for its shadow, it comes when it's made
+            if (parts.Shape(land, all, waitsFor is not { } seen || seen.Sees(land, 0)) is not { } shape) continue;
+
             var heights = shape.Heights;
             var hasStones = land is { HasStones: true, Rock.Kinds.Count: > 0 };
 

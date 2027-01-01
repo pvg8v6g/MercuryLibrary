@@ -23,6 +23,12 @@ public sealed class SceneWaterfall(Waterfall falls)
 
     public Vector3 Right { get; set; }
 
+    /// <summary>
+    /// How an edge that isn't straight and level goes, in tiles from the line between <see cref="Left"/> and <see cref="Right"/>: as many
+    /// spots as you like, evenly spaced from one end to the other. Empty is a straight one. The foot stays straight.
+    /// </summary>
+    public IReadOnlyList<Vector3> Edge { get; set; } = [];
+
     /// <summary>How many tiles it falls, to the surface of the water below.</summary>
     public float Drop { get; set; } = 1;
 
@@ -60,6 +66,16 @@ public sealed class SceneWaterfall(Waterfall falls)
             var way = new Vector3(along.Y, -along.X, 0);
             return way.LengthSquared() > 0 ? Vector3.Normalize(way) : -Vector3.UnitY;
         }
+    }
+
+    // how far the edge is from the line at a part of the way along it, 0 to 1
+    internal Vector3 EdgeAt(float part)
+    {
+        if (Edge.Count == 0) return Vector3.Zero;
+
+        var at = part * (Edge.Count - 1);
+        var before = Math.Min((int) at, Edge.Count - 1);
+        return Vector3.Lerp(Edge[before], Edge[Math.Min(before + 1, Edge.Count - 1)], at - before);
     }
 
     internal Vector3 Foot => ((Left + Right) / 2) + (Forward * Out) - (Vector3.UnitZ * Drop);

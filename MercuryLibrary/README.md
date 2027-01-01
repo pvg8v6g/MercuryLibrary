@@ -83,11 +83,11 @@ The version before 10.0.0 was 1.0.46. Nothing was left out in between, only the 
 
 - 10.4.0
   - `Scene` with a `SceneCamera`, a `SceneSun`, and lists of `SceneLand`, `SceneModel` and `SceneEffect`. `ScenePicture` shows one in a `GameCanvasView`; `SceneRenderer` draws one into a `CanvasRenderTarget` of yours. `LoadedModel.LoadAsync` reads a model; its pictures are read when it first comes near the view, and only the graphics card keeps them.
-  - `SceneWater` puts a `Water` in a `Scene`, with the same look as in 2D. Its depth comes from whatever stands in it, and its bigger splashes throw up drops (`HasSpray`).
+  - `SceneWater` puts a `Water` in a `Scene`, with the same look as in 2D. Its depth comes from whatever stands in it, and its bigger splashes throw up drops (`HasSpray`). `Ready()` works its pictures out ahead, on a thread of your choice, so it doesn't cost a frame when it comes into view.
   - `SceneLight` puts a `PointLight` in a `Scene`: all its settings mean what they do in 2D. Up to 64 show at once. The 8 that light the most of the view cast soft shadows of land, props and characters; the next 24 stop at walls and whatever else stands still, so a lamp indoors doesn't light the street. Whoever carries one (`Carrier`) doesn't stand in its light.
   - `Scene.Darkness` takes a `LightMap` for night and caves, which the lights push back. Effects shine through it.
   - `SceneSun.FromShadow` turns the sun to where its shadows fall a given way and length, and `Strength` fades them out at dusk or under clouds.
-  - `SceneWaterfall` puts a `Waterfall` in a `Scene` between two ends of an edge, facing any way, with its mist and the water heaving where it lands.
+  - `SceneWaterfall` puts a `Waterfall` in a `Scene` between two ends of an edge, facing any way and following the edge where it bends or slopes (`Edge`), with its mist and the water heaving where it lands.
   - `SceneModel.Contact` is how dark the soft round shadow under somebody's feet is. It stays on the ground when they jump.
   - `SceneCard` puts smoke, or an image such as an animation's sheet or a balloon, in a `Scene`. It gets the light that's where it is. `Scene.Fog` lays a `Fog` over the scene, and `SceneCamera.Scroll` is what a `Weather` lying over the scene is scrolled by.
   - For map editors: `SceneLand.Overlay` lays a see-through picture over the land and may change every frame, `Scene.Brush` shows a brush's ring that follows the ground, `SceneLand.Hit` and `SceneModel.Hit` find what's under the pointer, and `SceneModel.Opacity` shows a model half there.
