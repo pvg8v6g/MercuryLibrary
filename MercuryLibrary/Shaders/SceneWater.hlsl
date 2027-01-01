@@ -67,26 +67,36 @@ float4 LevelsHere()
     float2 uv = SpotInWater / Sizes.xy;
     uint width, height;
     Levels.GetDimensions(width, height);
+    int2 last = int2(width, height) - 1;
+    float2 spot = uv * float2(width, height);
 
-    // where two bodies meet each pixel belongs to one
-    clip(0.25 - abs(Levels.Load(int3(clamp(uv * float2(width, height), 0, float2(width, height) - 1), 0)).a - Body));
+    // where two bodies meet each pixel belongs to one. The edge of them all runs where their outlines do, through the cells
+    float here = Levels.Load(int3(clamp((int2) spot, 0, last), 0)).a;
+    clip(here < -0.5 ? 1 : 0.25 - abs(here - Body));
+    float covered = Field.SampleLevel(Smooth, uv, 0).a;
+    clip(covered - 0.5);
 
     // and its level has nothing of the other one's in it, or a river would run dry just before it falls into a pool
-    float2 spot = uv * float2(width, height) - 0.5;
+    spot -= 0.5;
     int2 first = (int2) floor(spot);
     float2 part = spot - first;
     float4 sum = 0;
     float total = 0;
-    [unroll] for (int i = 0; i < 4; i++)
+    [unroll] for (uint i = 0; i < 16; i++)
     {
-        int2 corner = int2(i % 2, i / 2);
-        float4 level = Levels.Load(int3(clamp(first + corner, 0, int2(width, height) - 1), 0));
-        float share = (corner.x ? part.x : 1 - part.x) * (corner.y ? part.y : 1 - part.y) * (level.a < -0.5 || abs(level.a - Body) < 0.25);
+        int2 corner = (int2) uint2(i % 4, i / 4) - 1;
+        float4 level = Levels.Load(int3(clamp(first + corner, 0, last), 0));
+        float2 aside = saturate(1 - abs(corner - part));
+        float share = (aside.x * aside.y + 0.0001) * (abs(level.a - Body) < 0.25);
         sum += level * share;
         total += share;
     }
 
-    return sum / max(total, 0.0001);
+    // a dry pixel between two bodies, and this isn't the one it's next to
+    clip(total - 0.00005);
+
+    // the surface goes down to nothing over the cell at its edge
+    return sum / total * covered;
 }
 
 #define SEEN_AT(offset) SeenAt(offset)

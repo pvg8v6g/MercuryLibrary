@@ -54,9 +54,21 @@ public sealed record SceneCamera(Vector3 Middle, float Tall)
     }
 
     // far enough for high land in front, which has to be in the picture as well
-    private float Away => Opening > 0 ? Tall / 2 / MathF.Tan(Radians(Opening) / 2) : MathF.Max(60, Tall * 2);
+    private float Away => Opening > 0 ? Tall / 2 / MathF.Tan(Radians(Opening) / 2) : Room;
 
-    private float Reach => MathF.Max(60, Tall * 2);
+    private float Reach => Room;
+
+    // how far along the look land this much higher or lower than the middle can be and still be in the picture. Looking along the
+    // ground there's no end to it
+    private float Room
+    {
+        get
+        {
+            const float highest = 40;
+            var tilt = Radians(Math.Clamp(MathF.Abs(Tilt), 10, 90));
+            return MathF.Max(60, MathF.Max(Tall * 2, (Tall / 2 / MathF.Tan(tilt)) + (highest / MathF.Sin(tilt))));
+        }
+    }
 
     private Vector3 Turned(Vector3 v) => Turn == 0 ? v : Vector3.Transform(v, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, Radians(Turn)));
 

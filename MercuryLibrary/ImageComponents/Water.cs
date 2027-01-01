@@ -104,6 +104,9 @@ public class Water : PictureBox
     // which body each texel's water belongs to (-1 is dry land), each region's body, and the bodies' names (0 is the
     // regions without one, which use Level)
     private int[] _texelBody = [];
+    private float[] _cover = [];
+    private Half[]? _coveredField;
+    private Half[]? _coveredFrom;
     private int[] _regionBody = [];
     private string[] _bodyNames = [string.Empty];
     private float _dry;
@@ -1058,7 +1061,8 @@ public class Water : PictureBox
                 if (right > left && bottom > top) bodies.Add(new WaterBody(b, _builtLevels[b], _builtWet[b], new Vector4((float) left, (float) top, (float) right, (float) bottom)));
             }
 
-            return new WaterShown(bodies, numbers, new Vector2(_fieldTexelsX, _fieldTexelsY) * TexelSize, _fieldTexelsX, _fieldTexelsY, _fieldValues, _shownLevels, WetValues(seconds),
+            if (_coveredField is null || !ReferenceEquals(_coveredFrom, _fieldValues)) (_coveredField, _coveredFrom) = (CoveredField(), _fieldValues);
+            return new WaterShown(bodies, numbers, new Vector2(_fieldTexelsX, _fieldTexelsY) * TexelSize, _fieldTexelsX, _fieldTexelsY, _coveredField, _shownLevels, WetValues(seconds),
                 _wavesMoving ? _waves.Pixels() : null, _waves.Columns, _waves.Rows);
         }
     }
@@ -1163,6 +1167,8 @@ public class Water : PictureBox
                 }
             }
         }
+
+        _cover = Cover(owner, columns, rows);
 
         // how far each water texel is from dry land, so the floor slopes up into the shore. The map's edge isn't a
         // shore: a river carries on past it
@@ -1273,6 +1279,55 @@ public class Water : PictureBox
         _flowX = flowX;
         _flowY = flowY;
         _rough = rough;
+    }
+
+    // how much of each texel the regions cover, 0 to 1. Only the ones at an edge are looked at closer
+    private float[] Cover(int[] owner, int columns, int rows)
+    {
+        const int parts = 4;
+        var cover = new float[owner.Length];
+        for (var i = 0; i < owner.Length; i++)
+        {
+            var (x, y) = (i % columns, i / columns);
+            var isIn = owner[i] >= 0;
+            cover[i] = isIn ? 1 : 0;
+            if (!IsEdge()) continue;
+
+            var inside = 0;
+            for (var part = 0; part < parts * parts; part++)
+            {
+                var at = new Vector2((x + (((part % parts) + 0.5f) / parts)) * TexelSize, (y + (((part / parts) + 0.5f) / parts)) * TexelSize);
+                if (at.X >= Width || at.Y >= Height ? isIn : _regions.Any(region => IsInside(region, at))) inside++;
+            }
+
+            cover[i] = (float) inside / (parts * parts);
+
+            bool IsEdge()
+            {
+                for (var down = Math.Max(0, y - 1); down <= Math.Min(rows - 1, y + 1); down++)
+                for (var across = Math.Max(0, x - 1); across <= Math.Min(columns - 1, x + 1); across++)
+                    if (owner[(down * columns) + across] >= 0 != isIn) return true;
+
+                return false;
+            }
+        }
+
+        return cover;
+
+        static bool IsInside(WaterRegion region, Vector2 at)
+        {
+            var b = region.Bounds;
+            return at.X >= b.X && at.X < b.X + b.Width && at.Y >= b.Y && at.Y < b.Y + b.Height
+                   && (region.Outline is not { Count: >= 3 } shape || Shapes.Inside(shape, at.X, at.Y));
+        }
+    }
+
+    // the field for a scene: its alpha is how much of each texel is water
+    private Half[] CoveredField()
+    {
+        var values = (Half[]) _fieldValues.Clone();
+        for (var i = 0; i < _cover.Length; i++) values[(i * 4) + 3] = (Half) _cover[i];
+        return values;
     }
 
     // the heights' pixels under a point of the water (map pixels), stretched if the heights aren't the water's size
