@@ -30,6 +30,12 @@ public sealed class Scene
 
     public SceneList<SceneLight> Lights { get; } = new();
 
+    /// <summary>
+    /// Told after every frame how long the drawing thread took for each part of it, to find out what a slow one was about: null
+    /// measures nothing. A part that has to wait for the graphics card has that time in it. It's called on the drawing thread.
+    /// </summary>
+    public Action<IReadOnlyList<(string Part, double Milliseconds)>>? Timed { get; set; }
+
     /// <summary>Image files that <see cref="Cards"/> are going to need, read now so that they're there at once when one shows.</summary>
     public IReadOnlyCollection<string> ReadyImages { get; set; } = [];
 

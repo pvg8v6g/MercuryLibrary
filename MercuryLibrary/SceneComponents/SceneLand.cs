@@ -39,6 +39,12 @@ public sealed class SceneLand
 
     public bool IsShown { get; set; } = true;
 
+    /// <summary>
+    /// Whether the picture goes on without it until it's made, rather than wait for it. For land that's put in the scene before
+    /// anybody gets near it, so that it's there when they do.
+    /// </summary>
+    public bool CanComeLater { get; set; }
+
     /// <summary>Where a line first meets the ground, as <see cref="SceneCamera.FromPicture"/> gives one. Null when it never does.</summary>
     public Vector3? Hit(Vector3 from, Vector3 way)
     {

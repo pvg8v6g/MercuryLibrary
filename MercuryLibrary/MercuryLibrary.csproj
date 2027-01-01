@@ -8,14 +8,14 @@
         <UseWinUI>true</UseWinUI>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
         <EnableMsixTooling>true</EnableMsixTooling>
-        <WindowsSdkPackageVersion>10.0.26100.38</WindowsSdkPackageVersion>
+        <WindowsSdkPackageVersion>10.0.26100.57</WindowsSdkPackageVersion>
         <RootNamespace>MercuryLibrary</RootNamespace>
         <AssemblyName>MercuryLibrary</AssemblyName>
 
         <!-- NuGet Package Properties -->
         <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
         <PackageId>MercuryLibrary</PackageId>
-        <Version>10.4.0-local.22</Version>
+        <Version>10.4.0-local.27</Version>
         <Authors>Mercury Authors</Authors>
         <Description>A WinUI 3 component library for Mercury projects.</Description>
         <PackageProjectUrl>https://github.com/philb/MercuryLibrary</PackageProjectUrl>

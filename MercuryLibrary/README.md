@@ -83,6 +83,9 @@ The version before 10.0.0 was 1.0.46. Nothing was left out in between, only the 
 
 - 10.4.0
   - `Scene` with a `SceneCamera`, a `SceneSun`, and lists of `SceneLand`, `SceneModel` and `SceneEffect`. `ScenePicture` shows one in a `GameCanvasView`; `SceneRenderer` draws one into a `CanvasRenderTarget` of yours. `LoadedModel.LoadAsync` reads a model; its pictures are read when it first comes near the view, and only the graphics card keeps them.
+  - Fixed: an app with two canvases, one of them with a 3D scene, could close by itself. The Windows projection it was built with (WinRT.Runtime 2.1) let the garbage collector free a drawing session while it was still being closed. The library is built with 10.0.26100.57 now, and **an app that uses it needs the same or a newer one**: `<WindowsSdkPackageVersion>10.0.26100.57</WindowsSdkPackageVersion>`.
+  - Lights of the flat canvas share their working pictures instead of making new ones for every light of every frame, and the sun's shadow only draws what can throw a shadow into the picture, which more than halves what it costs over a large world.
+  - `SceneLand.CanComeLater` is for land put in the scene before anybody gets near it: the picture goes on without it until it's made. `Scene.Timed` tells how long each part of a frame took, to find out what a slow one was about.
   - `SceneModel.Shape` stretches a model or makes it lean, along its own axes: a bridge made longer without getting wider, or one that goes up to a higher bank. Its light, lines, shadows and `Hit` follow.
   - A world can be moved as a whole, as when a game's next map becomes its middle: the shadows its lights have already stay.
   - `SceneWater` puts a `Water` in a `Scene`, with the same look as in 2D. Its depth comes from whatever stands in it, and its bigger splashes throw up drops (`HasSpray`). `Ready()` works its pictures out ahead, on a thread of your choice, so it doesn't cost a frame when it comes into view.

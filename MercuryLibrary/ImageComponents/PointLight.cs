@@ -57,7 +57,6 @@ public class PointLight : PictureBox
 
     private static readonly ConditionalWeakTable<SceneHeights, HeightTexture> Textures = [];
     private static byte[]? _shaderCode;
-    private PixelShaderEffect? _effect;
 
     #endregion
 
@@ -328,8 +327,25 @@ public class PointLight : PictureBox
         if (X + ((left + width) * scaleX) < 0 || Y + ((top + height) * scaleY) < 0 || X + (left * scaleX) > target.Size.Width || Y + (top * scaleY) > target.Size.Height) return;
 
         var size = Math.Max(width, height) + (int) MathF.Ceiling(heights is null ? 0.0f : (heights.Max - heights.Min) * RowsPerUnit);
-        using var field = new CanvasRenderTarget(sender, width, height, 96, DirectXPixelFormat.R32G32B32A32Float, CanvasAlphaMode.Premultiplied);
-        using var planField = new CanvasRenderTarget(sender, width, height, 96, DirectXPixelFormat.R32G32B32A32Float, CanvasAlphaMode.Premultiplied);
+        var pictures = LightPictures.Take(sender.Device, width, height, ShaderCode());
+        try
+        {
+            Draw(pictures, target, heights, new Rect(left, top, width, height), size, shown, lightHeight, radius, strength);
+        }
+        finally
+        {
+            pictures.Effect.Source1 = null;
+            pictures.Effect.Source2 = null;
+            pictures.GiveBack();
+        }
+    }
+
+    // the light within a box of map pixels, onto the target. The pictures can be larger than the box
+    private void Draw(LightPictures pictures, CanvasRenderTarget target, SceneHeights? heights, Rect box, int size, Vector2 shown, float lightHeight, float radius, float strength)
+    {
+        var (left, top) = ((int) box.X, (int) box.Y);
+        var inside = new Rect(0, 0, box.Width, box.Height);
+        var (field, planField) = (pictures.Field, pictures.PlanField);
         var textures = heights is null ? null : Textures.GetValue(heights, x => new HeightTexture(x));
         foreach (var (onto, picture) in new[] { (field, textures?.Bitmap(target.Device)), (planField, textures?.PlanBitmap(target.Device, RowsPerUnit)) })
         {
@@ -337,11 +353,11 @@ public class PointLight : PictureBox
             ds.Clear(new Vector4(0, 0, 0, 0));
             if (picture is null || heights is null) continue;
             ds.Blend = CanvasBlend.Copy;
-            ds.DrawImage(picture, new Rect(-left, -top, heights.Width, heights.Height), new Rect(0, 0, heights.Width, heights.Height), 1.0f,
+            ds.DrawImage(picture, inside, box, 1.0f,
                 CanvasImageInterpolation.NearestNeighbor);
         }
 
-        var effect = _effect ??= new PixelShaderEffect(ShaderCode());
+        var effect = pictures.Effect;
         effect.Source1 = field;
         effect.Source1Mapping = SamplerCoordinateMapping.Offset;
         effect.Source1Interpolation = CanvasImageInterpolation.NearestNeighbor;
@@ -368,25 +384,18 @@ public class PointLight : PictureBox
         p["Facing"] = heights is null ? 0.0f : Math.Clamp(Facing, 0.0f, 1.0f);
         p["FacingWrap"] = Math.Max(FacingWrap, 0.0f);
 
-        try
+        // exactly as large as the box: a larger one would let its edge fade when it's laid on the target
+        using var light = new CanvasRenderTarget(target.Device, (float) box.Width, (float) box.Height, 96);
+        using (var ds = light.CreateDrawingSession())
         {
-            using var box = new CanvasRenderTarget(sender, width, height, 96);
-            using (var ds = box.CreateDrawingSession())
-            {
-                ds.Clear(Colors.Transparent);
-                ds.DrawImage(effect);
-            }
+            ds.Clear(Colors.Transparent);
+            ds.DrawImage(effect);
+        }
 
-            using var onto = target.CreateDrawingSession();
-            onto.Blend = CanvasBlend.Add;
-            onto.DrawImage(box, new Rect(X + (left * scaleX), Y + (top * scaleY), width * scaleX, height * scaleY), new Rect(0, 0, width, height), 1.0f,
-                CanvasImageInterpolation.Linear);
-        }
-        finally
-        {
-            effect.Source1 = null;
-            effect.Source2 = null;
-        }
+        var (scaleX, scaleY) = (ScaleX <= 0 ? 1.0f : ScaleX, ScaleY <= 0 ? 1.0f : ScaleY);
+        using var lit = target.CreateDrawingSession();
+        lit.Blend = CanvasBlend.Add;
+        lit.DrawImage(light, new Rect(X + (left * scaleX), Y + (top * scaleY), box.Width * scaleX, box.Height * scaleY), inside, 1.0f, CanvasImageInterpolation.Linear);
     }
 
     private static float SmoothStep(float from, float to, float x)

@@ -124,13 +124,13 @@ public sealed partial class SceneRenderer
         foreach (var (light, number) in chosen.Select((x, i) => (x, i)))
         {
             var (at, reach, isStill) = (light.At, light.Reach, number >= MostCasting);
-            SceneLand[] near = [.. lands.Where(x => IsNear(x.Box))];
+            SceneLand[] near = [.. lands.Where(x => IsNear(x.Box) && ShapeOf(x, lands) is not null)];
             SceneModel[] moving = isStill ? [] : [.. bodies.Where(Casts)], standing = [.. props.Where(Casts)];
 
             // what's round it from where it is, in any order: a world that's moved as a whole, as a game does when its next map
             // becomes the middle, looks the same to it
             var around = reach.GetHashCode();
-            foreach (var land in near) around += HashCode.Combine(From(land.At), land.HasStones, RuntimeHelpers.GetHashCode(PartsOf(land).Shape(land, lands, true)));
+            foreach (var land in near) around += HashCode.Combine(From(land.At), land.HasStones, RuntimeHelpers.GetHashCode(ShapeOf(land, lands)));
             foreach (var model in standing) around += HashCode.Combine(From(model.At), model.Turn, model.Size, model.Shape, RuntimeHelpers.GetHashCode(model.Model), RuntimeHelpers.GetHashCode(model.HiddenParts));
             var isNew = !_casting.TryGetValue(light, out var before) || before.Around != around;
             var slot = _casting.ContainsKey(light) ? before.Slot : Enumerable.Range(0, isStill ? MostStill : MostCasting).First(x => _casting.Values.All(c => c.Slot != x || c.IsStill != isStill));
@@ -168,6 +168,13 @@ public sealed partial class SceneRenderer
         {
             foreach (var light in _casting.Where(x => x.Value.IsStill == isStill).Select(x => x.Key).ToArray()) _casting.Remove(light);
         }
+    }
+
+    // one that isn't made yet throws its shadow once it is, unless the picture waits for it anyway
+    private LandShape? ShapeOf(SceneLand land, SceneLand[] lands)
+    {
+        var parts = PartsOf(land);
+        return parts.Shape(land, lands, !parts.HasShape && IsNeeded(land));
     }
 
     private void DrawLightShadows(List<LightSide> sides, List<Group> groups, SceneLand[] lands, Frame frame)

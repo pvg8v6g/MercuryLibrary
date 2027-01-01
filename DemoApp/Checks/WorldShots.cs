@@ -22,7 +22,7 @@ internal static class WorldShots
         var dirt = (await TerrainImage.LoadAsync(Path.Combine(assets, "dirt.png")))!;
         RockTexture[] kinds = [new((await TerrainImage.LoadAsync(Path.Combine(assets, "rock.png")))!)];
         TerrainImage[] grounds = [grass, dirt];
-        SceneLand[] all = [.. Directory.GetFiles(lands, "*.land").AsParallel().Select(x => LandShots.Read(x, new TerrainImage(1, 1, [0, 0, 0, 255]), kinds))];
+        SceneLand[] all = [.. Directory.GetFiles(lands, "*.land").Order(StringComparer.Ordinal).AsParallel().AsOrdered().Select(x => LandShots.Read(x, new TerrainImage(1, 1, [0, 0, 0, 255]), kinds))];
         foreach (var land in all) (land.Ground, land.Surface) = (null, new GroundSurface(grounds, [Paths(land.At)]));
         var scene = new Scene();
         scene.Lands.Set(all);
@@ -67,10 +67,11 @@ internal static class WorldShots
 
         Note($"{things.Count} props, {people.Count} people, {lamps.Count} lamps and {scene.Waters.Count} waters placed");
         var (right, bottom) = (all.Max(x => x.At.X) + MapTiles, -all.Min(x => x.At.Y) + MapTiles);
-        foreach (var (name, isNight, hasShadows, hasPeople) in new[] { ("day", false, true, true), ("night", true, true, true), ("night without lamps' shadows", true, false, true), ("night without people", true, true, false) })
+        foreach (var (name, isNight, hasShadows, hasPeople, hasSun) in new[] { ("day", false, true, true, true), ("day without the sun's shadow", false, true, true, false), ("night", true, true, true, true), ("night without lamps' shadows", true, false, true, true), ("night without people", true, true, false, true) })
         {
             foreach (var one in people) one.IsShown = hasPeople;
             foreach (var one in lamps) one.Light.CastsShadows = hasShadows;
+            scene.Sun = SceneSun.Usual with { HasShadows = hasSun };
             scene.Darkness = isNight ? new LightMap { Ambient = Color.FromArgb(255, 62, 74, 128) } : null;
             scene.Fog = isNight ? new Fog { Density = 0.3f } : null;
             scene.Lights.Set(isNight ? lamps : []);

@@ -404,7 +404,11 @@ public sealed partial class GameCanvasView
             foreach (var (renderer, _) in _scenes.Values) renderer.Dispose();
             _scenes.Clear();
             _effekseer.Dispose();
-            if (InternalCanvas.ReadyToDraw) InternalCanvas.Device.Trim();
+            LightPictures.LetGo();
+            if (!InternalCanvas.ReadyToDraw) return;
+
+            // another canvas may be drawing on the same device
+            using (InternalCanvas.Device.Lock()) InternalCanvas.Device.Trim();
         }
     }
 

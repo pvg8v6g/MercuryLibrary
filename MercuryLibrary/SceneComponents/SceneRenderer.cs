@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using MercuryLibrary.Direct3D;
@@ -85,6 +86,8 @@ public sealed partial class SceneRenderer : IDisposable
         private LandShape? _shape;
         private Task<LandShape>? _making;
         private LandAround? _wanted;
+
+        public bool HasShape => _shape is not null;
 
         public bool IsMaking => _making is { IsCompleted: false };
 
@@ -179,6 +182,9 @@ public sealed partial class SceneRenderer : IDisposable
     private IntPtr _color, _colorView, _plainView, _depth, _depthView, _depthSeen, _flat, _flatSeen, _far, _farView, _farSeen;
 
     private IntPtr _copies;
+    private List<(string Part, double Milliseconds)>? _times;
+    private long _timed;
+    private Sight _eye;
     private int _copyRoom;
     private IntPtr _white, _even, _whites;
     private readonly Dictionary<LoadedModel, ModelParts> _models = [];
@@ -196,11 +202,15 @@ public sealed partial class SceneRenderer : IDisposable
     /// <summary>Draws the scene over all of a picture. Seconds only go up, and move the effects on.</summary>
     public void Draw(CanvasDevice device, CanvasRenderTarget target, Scene scene, double seconds)
     {
+        _times = scene.Timed is null ? null : [];
+        _timed = Stopwatch.GetTimestamp();
         _effects.BeginFrame(device, seconds);
         if (!ReferenceEquals(device, _canvasDevice)) LeavePictures();
         DrawPictures(device, target, scene, seconds);
+        Took("flat pictures");
         using (device.Lock())
         {
+            Took("waiting for the device");
             EnsureDevice(device);
 
             // from here on the state is our own, so nothing Win2D set is changed
@@ -223,9 +233,23 @@ public sealed partial class SceneRenderer : IDisposable
                 D3D11.Release(ref ours);
                 D3D11.Release(ref previous);
             }
+
+            Took("handing it over");
         }
 
         _effects.EndFrame(device);
+        Took("effects");
+        if (_times is { } times) scene.Timed?.Invoke(times);
+    }
+
+    // what went on since the last part ended
+    private void Took(string part)
+    {
+        if (_times is null) return;
+
+        var now = Stopwatch.GetTimestamp();
+        _times.Add((part, Stopwatch.GetElapsedTime(_timed, now).TotalMilliseconds));
+        _timed = now;
     }
 
     private void Draw(Scene scene, double seconds)
@@ -235,7 +259,7 @@ public sealed partial class SceneRenderer : IDisposable
         var aspect = (float) _width / _height;
         var view = camera.ViewLens(aspect);
         SceneLand[] lands = [.. scene.Lands.Now.Where(x => x is { IsShown: true, Heights: not null })];
-        var (sunView, toSun, deep) = SunView(camera, sun, aspect, lands, scene.Models.Now);
+        var (sunView, toSun, deep, lowest) = SunView(camera, sun, aspect, lands, scene.Models.Now);
         var frame = new Frame
         {
             View = view, Sun = sunView, ToSun = new Vector4(toSun, sun.HasShadows ? Math.Clamp(sun.Strength, 0, 1) : 0), ToEye = new Vector4(camera.ToEye, LeastSunDeep / deep),
@@ -243,8 +267,14 @@ public sealed partial class SceneRenderer : IDisposable
             InShade = new Vector4(sun.InShade, 1f / SunSize)
         };
 
+        Took("the sun's view");
+
         // who's where. Whoever's shadow falls into view counts as well
-        var (eyeSees, sunSees) = (new Sight(view), new Sight(sunView));
+        var eyeSees = new Sight(view);
+
+        // the sun's picture is square and covers everything in view. Most of what's in it throws its shadow somewhere else
+        var sunSees = new Shade(eyeSees, new Sight(sunView), toSun, lowest);
+        _eye = eyeSees;
         List<SceneModel> bodies = [], props = [];
         foreach (var model in scene.Models.Now)
         {
@@ -254,16 +284,20 @@ public sealed partial class SceneRenderer : IDisposable
             else props.Add(model);
         }
 
+        Took("who's where");
         var lights = LightsIn(scene, seconds, eyeSees, aspect);
         var casting = CastingOf(lights, lands, bodies, props);
+        Took("what lamps shine on");
         var groups = Gather(props, eyeSees, sunSees, sun.HasShadows, casting);
-        SceneModel[] forSun = sun.HasShadows ? [.. bodies.Where(x => x is { HasShadow: true, Opacity: >= 1 } && Sees(sunSees, x))] : [];
+        SceneModel[] forSun = sun.HasShadows ? [.. bodies.Where(x => x is { HasShadow: true, Opacity: >= 1 } && sunSees.Sees(x))] : [];
         SceneModel[] inView = [.. bodies.Where(x => Sees(eyeSees, x))];
         SceneModel[] forEye = [.. inView.Where(x => x.Opacity >= 1)];
         foreach (var body in forSun.Union(inView).Union(casting.SelectMany(x => x.Bodies))) Pose(body);
 
+        Took("props and poses");
+
         // land near the view stays on the graphics card, and what throws a shadow into it. The rest of a big world doesn't
-        foreach (var gone in _lands.Keys.Except(lands.Where(x => eyeSees.Sees(x, KeptLand) || sunSees.Sees(x, 0))).ToArray())
+        foreach (var gone in _lands.Keys.Except(lands.Where(x => eyeSees.Sees(x, KeptLand) || sunSees.Sees(x))).ToArray())
         {
             _lands[gone].Dispose();
             _lands.Remove(gone);
@@ -280,7 +314,9 @@ public sealed partial class SceneRenderer : IDisposable
             }
         }
 
+        Took("letting go of land");
         Ready(lands, scene.Models.Now, eyeSees, sunSees);
+        Took("readying land and models");
         D3D11.Update<Frame>(_context, _frameNumbers, [frame]);
         D3D11.SetConstants(_context, 1, _frameNumbers);
         D3D11.SetSampler(_context, 8, _shadow);
@@ -293,13 +329,15 @@ public sealed partial class SceneRenderer : IDisposable
         D3D11.SetDepthState(_context, _deep, Solid);
         if (sun.HasShadows)
         {
-            DrawLands([.. lands.Where(x => sunSees.Sees(x, 0) && (_frame == 1 || _lands.ContainsKey(x) || eyeSees.Sees(x, 0)))], lands, true, sunSees, null, _frame == 1 ? null : eyeSees);
+            DrawLands([.. lands.Where(x => sunSees.Sees(x) && (_frame == 1 || _lands.ContainsKey(x) || eyeSees.Sees(x, 0)))], lands, true, eyeSees, null, sunSees);
             D3D11.SetRasterizer(_context, _both);
             foreach (var body in forSun) DrawBody(body, _bodySun, IntPtr.Zero, true);
             foreach (var group in groups) DrawProps(group, _propSun, IntPtr.Zero, true);
         }
 
+        Took("sun shadows");
         DrawLightShadows(casting, groups, lands, frame);
+        Took("lamp shadows");
 
         // and what we see
         D3D11.SetTarget(_context, _colorView, _depthView, _width, _height);
@@ -308,6 +346,7 @@ public sealed partial class SceneRenderer : IDisposable
         D3D11.SetPicture(_context, 8, _sunSeen);
         SceneLand[] seen = [.. lands.Where(x => eyeSees.Sees(x, 0))];
         DrawLands(seen, lands, false, eyeSees, scene.Brush);
+        Took("land");
         foreach (var group in groups.Where(x => x.SeenThrough is null))
         {
             D3D11.SetDepthState(_context, _deep, group.IsThin ? Marked : Prop);
@@ -334,8 +373,10 @@ public sealed partial class SceneRenderer : IDisposable
         D3D11.SetBlend(_context, IntPtr.Zero);
         foreach (var body in seenThrough) DrawWhole(body, frame.Screen.Z > 0);
 
+        Took("props and people");
         DrawWaters(scene, camera, view, seconds, eyeSees);
         DrawWaterfalls(scene, camera, view, seconds, eyeSees);
+        Took("water");
         DrawSeeThrough([.. inView.Where(x => x.Opacity < 1)], [.. groups.Where(x => x.SeenThrough is not null)], camera);
         DrawFog();
         DrawLights(scene, lights, camera, view, seconds);
@@ -343,6 +384,7 @@ public sealed partial class SceneRenderer : IDisposable
         DrawCards(scene, camera, view, seconds, false);
         DrawEffects(scene, camera, aspect);
         D3D11.Resolve(_context, _flat, _color, D3D11.FormatBgra8Screen);
+        Took("fog, lamps and cards");
         _pictures!.GiveBackReplaced();
         if (_frame % 120 == 0) GiveBack();
     }
@@ -350,7 +392,7 @@ public sealed partial class SceneRenderer : IDisposable
     // the sun's picture covers everything in view, and moves in whole pixels so that the shadows' edges stay still
     // as wide and deep as the land in view takes: high and low land is seen from further off than level ground. Its size goes in
     // steps and it moves by whole pixels, or the shadows would flicker while the camera moves
-    private static (Matrix4x4 View, Vector3 To, float Deep) SunView(SceneCamera camera, SceneSun sun, float aspect, SceneLand[] lands, IReadOnlyList<SceneModel> models)
+    private static (Matrix4x4 View, Vector3 To, float Deep, float Lowest) SunView(SceneCamera camera, SceneSun sun, float aspect, SceneLand[] lands, IReadOnlyList<SceneModel> models)
     {
         const float sizeStep = 4, deepStep = 8, toCasters = 40;
         var to = Vector3.Normalize(sun.To);
@@ -358,6 +400,7 @@ public sealed partial class SceneRenderer : IDisposable
         var middle = Vector3.Transform(camera.Middle, turned);
         var least = Math.Clamp(MathF.Max(camera.Tall * aspect, camera.Tall * 2) + 5, 6, 60) / 2;
         var (low, high) = (middle - new Vector3(least), middle + new Vector3(least));
+        var lowest = camera.Middle.Z - 1;
         if (sun.HasShadows)
         {
             var (eye, step) = (new Sight(camera.ViewLens(aspect)), MathF.Max(2, camera.Tall / 12));
@@ -384,6 +427,7 @@ public sealed partial class SceneRenderer : IDisposable
                 var spot = new Vector3(x, y, land.At.Z + (ground / land.PixelsPerTile));
                 if (float.IsNaN(ground) || !eye.Sees(spot, step)) return;
 
+                lowest = MathF.Min(lowest, spot.Z);
                 Add(spot, step);
             }
 
@@ -393,7 +437,7 @@ public sealed partial class SceneRenderer : IDisposable
         var wide = MathF.Ceiling(MathF.Max(high.X - low.X, high.Y - low.Y) / sizeStep) * sizeStep;
         var deep = MathF.Max(LeastSunDeep, MathF.Ceiling((high.Z - low.Z + toCasters) / deepStep) * deepStep);
         var (centre, pixel) = ((low + high) / 2, wide / SunSize);
-        return (turned * Matrix4x4.CreateTranslation(-MathF.Round(centre.X / pixel) * pixel, -MathF.Round(centre.Y / pixel) * pixel, -low.Z - deep) * Matrix4x4.CreateOrthographic(wide, wide, 0, deep), to, deep);
+        return (turned * Matrix4x4.CreateTranslation(-MathF.Round(centre.X / pixel) * pixel, -MathF.Round(centre.Y / pixel) * pixel, -low.Z - deep) * Matrix4x4.CreateOrthographic(wide, wide, 0, deep), to, deep, lowest - 1);
 
         void Add(Vector3 spot, float reach)
         {
@@ -413,10 +457,10 @@ public sealed partial class SceneRenderer : IDisposable
     #region Land
 
     // what's near the view is made on other threads before it's seen
-    private void Ready(SceneLand[] lands, SceneModel[] models, Sight eye, Sight sun)
+    private void Ready(SceneLand[] lands, SceneModel[] models, Sight eye, Shade sun)
     {
         _pictures!.Frame = _frame;
-        foreach (var land in lands.Where(x => eye.Sees(x, KeptLand) || sun.Sees(x, 0)))
+        foreach (var land in lands.Where(x => eye.Sees(x, KeptLand) || sun.Sees(x)))
         {
             // a few at a time, or they'd take the graphics card from the picture that's being drawn
             if (_lands.Values.Count(x => x.IsMaking) + _pictures.Unfinished > MostMaking && !_lands.ContainsKey(land)) continue;
@@ -464,7 +508,25 @@ public sealed partial class SceneRenderer : IDisposable
         static IntPtr Or(IntPtr view, IntPtr without) => view == IntPtr.Zero ? without : view;
     }
 
-    private void DrawLands(SceneLand[] lands, SceneLand[] all, bool isForSun, Sight sight, SceneBrush? brush, Sight? waitsFor = null)
+    // whether some of a land's ground is in the picture, and not only the box round all of its heights. The first picture has all of it
+    private bool IsNeeded(SceneLand land)
+    {
+        const float step = 1;
+        if (_frame == 1) return true;
+        if (land.CanComeLater || !_eye.Sees(land, 0)) return false;
+
+        var (low, high) = land.Box;
+        for (var y = low.Y; y <= high.Y; y += step)
+        for (var x = low.X; x <= high.X; x += step)
+        {
+            var ground = land.Heights!.GroundAt((x - land.At.X) * land.PixelsPerTile, (land.At.Y - y) * land.PixelsPerTile);
+            if (!float.IsNaN(ground) && _eye.Sees(new Vector3(x, y, land.At.Z + (ground / land.PixelsPerTile)), step * 2)) return true;
+        }
+
+        return false;
+    }
+
+    private void DrawLands(SceneLand[] lands, SceneLand[] all, bool isForSun, Sight sight, SceneBrush? brush, Shade? shade = null)
     {
         if (lands.Length == 0) return;
 
@@ -478,8 +540,8 @@ public sealed partial class SceneRenderer : IDisposable
         {
             var parts = PartsOf(land);
 
-            // nobody waits for land that's only there for its shadow, it comes when it's made
-            if (parts.Shape(land, all, waitsFor is not { } seen || seen.Sees(land, 0)) is not { } shape) continue;
+            // nobody waits for land that isn't in the picture, it comes when it's made
+            if (parts.Shape(land, all, !parts.HasShape && IsNeeded(land)) is not { } shape) continue;
 
             var heights = shape.Heights;
             var hasStones = land is { HasStones: true, Rock.Kinds.Count: > 0 };
@@ -497,7 +559,11 @@ public sealed partial class SceneRenderer : IDisposable
             shape.Draw(_context, hasStones, IsSeen);
             continue;
 
-            bool IsSeen(Vector3 low, Vector3 high) => sight.Sees(land.At + (new Vector3(low.X, -high.Z, low.Y) / land.PixelsPerTile), land.At + (new Vector3(high.X, -low.Z, high.Y) / land.PixelsPerTile), 0);
+            bool IsSeen(Vector3 low, Vector3 high)
+            {
+                var (from, to) = (land.At + (new Vector3(low.X, -high.Z, low.Y) / land.PixelsPerTile), land.At + (new Vector3(high.X, -low.Z, high.Y) / land.PixelsPerTile));
+                return shade is { } sun ? sun.Sees(from, to) : sight.Sees(from, to, 0);
+            }
         }
     }
 
@@ -506,6 +572,27 @@ public sealed partial class SceneRenderer : IDisposable
     #region Models
 
     // what a camera sees, for leaving out what it doesn't
+    // what can throw a shadow of the sun into the picture: something on its way down along the light, to the lowest ground in
+    // view, comes through what's seen
+    private readonly struct Shade(Sight eye, Sight sun, Vector3 toSun, float lowest)
+    {
+        public bool Sees(SceneModel model)
+        {
+            var (middle, reach) = (Vector3.Transform(model.Model.Middle, model.InWorld), model.Reach);
+            return sun.Sees(middle, reach) && eye.SeesAlong(middle - new Vector3(reach), middle + new Vector3(reach), Down(middle.Z + reach));
+        }
+
+        public bool Sees(SceneLand land)
+        {
+            var (low, high) = land.Box;
+            return Sees(low, high);
+        }
+
+        public bool Sees(Vector3 low, Vector3 high) => sun.Sees(low, high, 0) && eye.SeesAlong(low, high, Down(high.Z));
+
+        private Vector3 Down(float from) => toSun * (-MathF.Max(0, from - lowest) / MathF.Max(toSun.Z, 0.05f));
+    }
+
     private readonly struct Sight(Matrix4x4 m)
     {
         private readonly Plane _left = Side(m, m.M11, m.M21, m.M31, m.M41), _right = Side(m, -m.M11, -m.M21, -m.M31, -m.M41),
@@ -529,6 +616,14 @@ public sealed partial class SceneRenderer : IDisposable
             bool IsIn(Plane side) => Plane.DotCoordinate(side, new Vector3(side.Normal.X > 0 ? high.X : low.X, side.Normal.Y > 0 ? high.Y : low.Y, side.Normal.Z > 0 ? high.Z : low.Z)) > -away;
         }
 
+        // the same for a box anywhere along a way
+        public bool SeesAlong(Vector3 low, Vector3 high, Vector3 way)
+        {
+            return IsIn(_left) && IsIn(_right) && IsIn(_low) && IsIn(_high);
+
+            bool IsIn(Plane side) => Plane.DotCoordinate(side, new Vector3(side.Normal.X > 0 ? high.X : low.X, side.Normal.Y > 0 ? high.Y : low.Y, side.Normal.Z > 0 ? high.Z : low.Z)) + MathF.Max(0, Vector3.Dot(side.Normal, way)) > 0;
+        }
+
         private static Plane Side(Matrix4x4 m, float x, float y, float z, float w) => Plane.Normalize(new Plane(m.M14 + x, m.M24 + y, m.M34 + z, m.M44 + w));
     }
 
@@ -536,7 +631,7 @@ public sealed partial class SceneRenderer : IDisposable
         sight.Sees(Vector3.Transform(model.Model.Middle, model.InWorld), model.Reach);
 
     // props that look the same, drawn in one go, with where each one stands put on the graphics card
-    private List<Group> Gather(List<SceneModel> props, Sight eye, Sight sun, bool hasShadows, List<LightSide> casting)
+    private List<Group> Gather(List<SceneModel> props, Sight eye, Shade sun, bool hasShadows, List<LightSide> casting)
     {
         var groups = new List<Group>();
         var copies = new List<Copy>();
@@ -544,10 +639,10 @@ public sealed partial class SceneRenderer : IDisposable
 
         // most of a big world isn't anywhere near the view
         var inLight = casting.SelectMany(x => x.Props).ToHashSet();
-        foreach (var same in props.Where(x => Sees(eye, x) || (hasShadows && Sees(sun, x)) || inLight.Contains(x)).GroupBy(x => (x.Model, x.HiddenParts, x.IsThin, x.Paint, SeenThrough: x.Opacity < 1 ? x : null)))
+        foreach (var same in props.Where(x => Sees(eye, x) || (hasShadows && sun.Sees(x)) || inLight.Contains(x)).GroupBy(x => (x.Model, x.HiddenParts, x.IsThin, x.Paint, SeenThrough: x.Opacity < 1 ? x : null)))
         {
             var first = (uint) copies.Count;
-            if (hasShadows && same.Key.SeenThrough is null) copies.AddRange(same.Where(x => x.HasShadow && Sees(sun, x)).Select(Copied));
+            if (hasShadows && same.Key.SeenThrough is null) copies.AddRange(same.Where(x => x.HasShadow && sun.Sees(x)).Select(Copied));
             var forSun = (uint) copies.Count - first;
             copies.AddRange(same.Where(x => Sees(eye, x)).Select(Copied));
             var forEye = (uint) copies.Count - first - forSun;

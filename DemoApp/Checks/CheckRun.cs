@@ -58,6 +58,10 @@ internal static class CheckRun
                 case ["--lights", var game, var assets, _]:
                     await File.WriteAllLinesAsync(report, await LightShots.RunAsync(game, assets, to));
                     break;
+                // lights of the flat canvas, drawn while other canvases draw on the same graphics device
+                case ["--flatlights", var game, var seconds, _]:
+                    await File.WriteAllLinesAsync(report, await FlatLightShots.RunAsync(game, to, int.Parse(seconds)));
+                    break;
                 // a whole world with everything in it: how quick it is and what it needs
                 case ["--world", var game, var assets, var lands, _]:
                     await File.WriteAllLinesAsync(report, await WorldShots.RunAsync(game, assets, lands, to));
