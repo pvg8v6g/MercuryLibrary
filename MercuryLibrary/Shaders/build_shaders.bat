@@ -10,6 +10,7 @@ cd /d "%~dp0"
 %FXC% /nologo /T ps_4_0 /O3 /E main /D D2D_FULL_SHADER /D D2D_ENTRY=main /I %INC% /Fo Water.bin Water.hlsl || exit /b 1
 %FXC% /nologo /T ps_4_0 /O3 /E main /D D2D_FULL_SHADER /D D2D_ENTRY=main /I %INC% /Fo Waterfall.bin Waterfall.hlsl || exit /b 1
 %FXC% /nologo /T ps_4_0 /O3 /E main /D D2D_FULL_SHADER /D D2D_ENTRY=main /I %INC% /Fo HeldWater.bin HeldWater.hlsl || exit /b 1
+%FXC% /nologo /T ps_4_0 /O3 /E main /D D2D_FULL_SHADER /D D2D_ENTRY=main /I %INC% /Fo WetPicture.bin WetPicture.hlsl || exit /b 1
 %FXC% /nologo /T ps_4_0 /O3 /E main /D D2D_FULL_SHADER /D D2D_ENTRY=main /I %INC% /Fo Occlusion.bin Occlusion.hlsl || exit /b 1
 %FXC% /nologo /T ps_4_0 /O3 /E main /D D2D_FULL_SHADER /D D2D_ENTRY=main /I %INC% /Fo PointLight.bin PointLight.hlsl || exit /b 1
 %FXC% /nologo /T ps_4_0 /O3 /E main /D D2D_FULL_SHADER /D D2D_ENTRY=main /I %INC% /Fo SunShadow.bin SunShadow.hlsl || exit /b 1

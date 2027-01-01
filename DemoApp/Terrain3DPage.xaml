@@ -22,6 +22,8 @@
 
                 <ToggleSwitch Header="Camera" OffContent="Orbit" OnContent="Walk"
                               IsOn="{x:Bind ViewModel.Walking, Mode=TwoWay}" />
+                <CheckBox Content="Game view (straight on, as the map is drawn)"
+                          IsChecked="{x:Bind ViewModel.GameView, Mode=TwoWay}" />
                 <TextBlock Text="{x:Bind ViewModel.Help, Mode=OneWay}"
                            TextWrapping="Wrap"
                            Opacity="0.8" />
@@ -30,6 +32,13 @@
                 <TextBlock Text="Hill Height (1 = as made)" />
                 <Slider Minimum="0" Maximum="2" StepFrequency="0.05"
                         Value="{x:Bind ViewModel.HillHeight, Mode=TwoWay}" />
+
+                <TextBlock Text="Brush Size (map pixels, 0 = no brush)" />
+                <Slider Minimum="0" Maximum="400" StepFrequency="8"
+                        Value="{x:Bind ViewModel.BrushSize, Mode=TwoWay}" />
+                <TextBlock Text="{x:Bind ViewModel.BrushText, Mode=OneWay}"
+                           TextWrapping="Wrap"
+                           Opacity="0.8" />
 
                 <TextBlock Text="Slope Shading" />
                 <Slider Minimum="0" Maximum="1" StepFrequency="0.05"
@@ -58,6 +67,9 @@
                              GroundTileSize="{x:Bind ViewModel.GroundTileSize, Mode=OneWay}"
                              Mode="{x:Bind ViewModel.CameraMode, Mode=OneWay}"
                              Shading="{x:Bind ViewModel.Shading, Mode=OneWay}"
+                             Overlay="{x:Bind ViewModel.Overlay, Mode=OneWay}"
+                             BrushSize="{x:Bind ViewModel.BrushSize, Mode=OneWay}"
+                             BrushCommand="{x:Bind ViewModel.BrushCommand}"
                              EyeHeight="{x:Bind ViewModel.EyeHeight, Mode=OneWay}"
                              WalkSpeed="{x:Bind ViewModel.WalkSpeed, Mode=OneWay}" />
     </Grid>

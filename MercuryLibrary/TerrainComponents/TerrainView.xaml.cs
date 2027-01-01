@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Windows.Input;
 using Microsoft.Graphics.Canvas;
 using Microsoft.UI;
 using Microsoft.UI.Input;
@@ -15,7 +16,10 @@ namespace MercuryLibrary.TerrainComponents;
 ///
 /// Orbiting, dragging with the left button turns round the land, dragging with the right or middle button (or with Shift
 /// held) moves over it, and the wheel zooms. Walking, dragging looks around, W A S D or the arrow keys walk and Shift
-/// walks faster. The view takes the keyboard when it's clicked.
+/// walks faster. The view takes the keyboard when it's clicked. The game's view moves and zooms but doesn't turn.
+///
+/// With a <see cref="BrushSize"/> the left button paints instead: the ground under the pointer is told to
+/// <see cref="BrushCommand"/>, and the right button turns or looks, with Shift held moves.
 ///
 /// It draws and walks on a thread of its own, and only when something has changed, so a view left open costs nothing.
 /// </summary>
@@ -28,6 +32,9 @@ public sealed partial class TerrainView
     private const float WheelNotch = 120;
     private const float FastWalk = 3;
 
+    // map pixels the view moves before the page is told
+    private const float SpotStep = 128;
+
     #endregion
 
     #region Fields
@@ -35,7 +42,7 @@ public sealed partial class TerrainView
     // held while the camera, the keys or the look are used: the page changes them and the drawing thread reads them
     private readonly Lock _gate = new();
     private readonly HashSet<VirtualKey> _keys = [];
-    private Look _look = new(0, 0, 96, null, null, 0, 1, Vector4.One, 0);
+    private Look _look = new(0, 0, 96, null, null, 0, 1, Vector4.One, 0, null, 0, false, null, null);
 
     // draws the view while it's shown
     private TerrainPainter? _painter;
@@ -43,13 +50,23 @@ public sealed partial class TerrainView
     private Point? _dragFrom;
     private bool _panning;
 
+    // where the brush is on the land, null when it isn't on any
+    private Vector3? _brushAt;
+
+    // where the page was last told the view is looking
+    private Vector2 _toldSpot = new(float.NaN);
+
+    // the land as it was when the stroke started. The stroke goes by it to its end: ground rising under the brush would
+    // otherwise push the brush along
+    private TerrainHeights? _stroke;
+
     #endregion
 
     #region Structures
 
     // the properties as the drawing thread sees them, which can't read them itself
     private sealed record Look(float Width, float Height, float Dpi, TerrainHeights? Heights, TerrainImage? Ground, float TileSize, float Shading,
-        Vector4 Sky, float WalkSpeed);
+        Vector4 Sky, float WalkSpeed, TerrainImage? Overlay, float BrushSize, bool Tilted, RockSurface? Rock, GroundDetail? Detail);
 
     #endregion
 
@@ -64,7 +81,15 @@ public sealed partial class TerrainView
         PointerPressed += OnPointerPressed;
         PointerMoved += OnPointerMoved;
         PointerReleased += OnPointerReleased;
-        PointerCaptureLost += (_, _) => _dragFrom = null;
+        PointerCaptureLost += (_, _) =>
+        {
+            _dragFrom = null;
+            EndStroke();
+        };
+        PointerExited += (_, _) =>
+        {
+            if (_stroke is null) MoveBrush(null);
+        };
         PointerWheelChanged += OnWheel;
         KeyDown += OnKeyDown;
         KeyUp += (_, e) => ReleaseKey(e.Key);
@@ -89,10 +114,21 @@ public sealed partial class TerrainView
         set => SetValue(HeightsProperty, value);
     }
 
+    public static readonly DependencyProperty StartProperty = DependencyProperty.Register(
+        nameof(Start), typeof(TerrainStart), typeof(TerrainView), new PropertyMetadata(null));
+
+    // where to look first at Heights of another size than before, none for the whole of the land. Set it before them: it
+    // doesn't move the camera by itself
+    public TerrainStart? Start
+    {
+        get => (TerrainStart?) GetValue(StartProperty);
+        set => SetValue(StartProperty, value);
+    }
+
     public static readonly DependencyProperty GroundProperty = DependencyProperty.Register(
         nameof(Ground), typeof(TerrainImage), typeof(TerrainView), new PropertyMetadata(null, OnLookChanged));
 
-    // the picture on the ground, laid on from straight above. None leaves it white
+    // the picture on the ground, laid on from straight above unless IsGroundTilted. None leaves it white
     public TerrainImage? Ground
     {
         get => (TerrainImage?) GetValue(GroundProperty);
@@ -107,6 +143,47 @@ public sealed partial class TerrainView
     {
         get => (double) GetValue(GroundTileSizeProperty);
         set => SetValue(GroundTileSizeProperty, value);
+    }
+
+    public static readonly DependencyProperty IsGroundTiltedProperty = DependencyProperty.Register(
+        nameof(IsGroundTilted), typeof(bool), typeof(TerrainView), new PropertyMetadata(false, OnLookChanged));
+
+    // the ground picture is the map as its tilted camera draws it (see TerrainHeights.FromTiltedMap), not from straight above:
+    // high ground lies further up it. The game's view then shows the picture itself, pixel for pixel
+    public bool IsGroundTilted
+    {
+        get => (bool) GetValue(IsGroundTiltedProperty);
+        set => SetValue(IsGroundTiltedProperty, value);
+    }
+
+    public static readonly DependencyProperty DetailProperty = DependencyProperty.Register(
+        nameof(Detail), typeof(GroundDetail), typeof(TerrainView), new PropertyMetadata(null, OnLookChanged));
+
+    // a sharper picture of the ground where the view is looking, for land too big for one
+    public GroundDetail? Detail
+    {
+        get => (GroundDetail?) GetValue(DetailProperty);
+        set => SetValue(DetailProperty, value);
+    }
+
+    public static readonly DependencyProperty SpotCommandProperty = DependencyProperty.Register(
+        nameof(SpotCommand), typeof(ICommand), typeof(TerrainView), new PropertyMetadata(null));
+
+    // told where on the map the view is looking, or walking, as a Point in map pixels, whenever that has moved a little way
+    public ICommand? SpotCommand
+    {
+        get => (ICommand?) GetValue(SpotCommandProperty);
+        set => SetValue(SpotCommandProperty, value);
+    }
+
+    public static readonly DependencyProperty RockProperty = DependencyProperty.Register(
+        nameof(Rock), typeof(RockSurface), typeof(TerrainView), new PropertyMetadata(null, OnLookChanged));
+
+    // the rock on the steep faces, none for only the ground picture
+    public RockSurface? Rock
+    {
+        get => (RockSurface?) GetValue(RockProperty);
+        set => SetValue(RockProperty, value);
     }
 
     public static readonly DependencyProperty ShadingProperty = DependencyProperty.Register(
@@ -157,6 +234,36 @@ public sealed partial class TerrainView
         set => SetValue(WalkSpeedProperty, value);
     }
 
+    public static readonly DependencyProperty OverlayProperty = DependencyProperty.Register(
+        nameof(Overlay), typeof(TerrainImage), typeof(TerrainView), new PropertyMetadata(null, OnLookChanged));
+
+    // a picture laid over the ground's own by its transparency, one copy over all the land
+    public TerrainImage? Overlay
+    {
+        get => (TerrainImage?) GetValue(OverlayProperty);
+        set => SetValue(OverlayProperty, value);
+    }
+
+    public static readonly DependencyProperty BrushSizeProperty = DependencyProperty.Register(
+        nameof(BrushSize), typeof(double), typeof(TerrainView), new PropertyMetadata(0.0, OnLookChanged));
+
+    // how many map pixels the brush is across, or 0 for no brush
+    public double BrushSize
+    {
+        get => (double) GetValue(BrushSizeProperty);
+        set => SetValue(BrushSizeProperty, value);
+    }
+
+    public static readonly DependencyProperty BrushCommandProperty = DependencyProperty.Register(
+        nameof(BrushCommand), typeof(ICommand), typeof(TerrainView), new PropertyMetadata(null));
+
+    // told what the brush does, with a TerrainBrushPoint
+    public ICommand? BrushCommand
+    {
+        get => (ICommand?) GetValue(BrushCommandProperty);
+        set => SetValue(BrushCommandProperty, value);
+    }
+
     // where the view is looking from. Call Redraw after changing it
     public TerrainCamera Camera { get; } = new();
 
@@ -180,7 +287,8 @@ public sealed partial class TerrainView
     private void ApplyLook()
     {
         var look = new Look((float) Surface.ActualWidth, (float) Surface.ActualHeight, 96 * Surface.CompositionScaleX, Heights, Ground, (float) GroundTileSize,
-            Math.Clamp((float) Shading, 0, 1), new Vector4(SkyColor.R, SkyColor.G, SkyColor.B, 255) / 255, (float) WalkSpeed);
+            Math.Clamp((float) Shading, 0, 1), new Vector4(SkyColor.R, SkyColor.G, SkyColor.B, 255) / 255, (float) WalkSpeed, Overlay, (float) Math.Max(0, BrushSize),
+            IsGroundTilted, Rock, Detail);
         lock (_gate)
         {
             _look = look;
@@ -196,7 +304,7 @@ public sealed partial class TerrainView
         var view = (TerrainView) d;
         lock (view._gate)
         {
-            view.Camera.SetHeights((TerrainHeights?) e.NewValue);
+            view.Camera.SetHeights((TerrainHeights?) e.NewValue, view.Start);
         }
 
         view.ApplyLook();
@@ -242,6 +350,8 @@ public sealed partial class TerrainView
     {
         ReleaseKeys();
         _dragFrom = null;
+        EndStroke();
+        _brushAt = null;
         Surface.SwapChain = null;
         _painter?.Stop();
         _painter = null;
@@ -255,9 +365,26 @@ public sealed partial class TerrainView
             var look = _look;
             if (look.Width < 1 || look.Height < 1) return null;
 
+            TellSpot();
+
             return new TerrainFrame(look.Width, look.Height, look.Dpi, look.Heights, look.Ground, look.TileSize, look.Shading, look.Sky,
-                Camera.ViewProjection(look.Width / look.Height));
+                Camera.ViewProjection(look.Width, look.Height, look.Dpi / 96), look.Overlay, _brushAt is { } at ? new Vector3(at.X, at.Z, look.BrushSize / 2) : Vector3.Zero,
+                look.Tilted, look.Rock, look.Detail, Camera.Mode is not TerrainViewMode.Game);
         }
+    }
+
+    // on the drawing thread, inside the gate
+    private void TellSpot()
+    {
+        var spot = new Vector2(Camera.Spot.X, Camera.Spot.Z / (_look.Heights?.Stretch ?? 1));
+        if (Vector2.Distance(spot, _toldSpot) < SpotStep) return;
+
+        _toldSpot = spot;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            var point = new Point(spot.X, spot.Y);
+            if (SpotCommand is { } command && command.CanExecute(point)) command.Execute(point);
+        });
     }
 
     // on the drawing thread: the page puts the swap chain up when it gets to it, unless the view has gone since
@@ -276,7 +403,9 @@ public sealed partial class TerrainView
         lock (_gate)
         {
             var walking = Walk(seconds);
-            var catchingUp = Camera.CatchUp(seconds);
+
+            // the camera stays put while the ground under it is painted
+            var catchingUp = _stroke is null && Camera.CatchUp(seconds);
             return walking || catchingUp;
         }
     }
@@ -330,16 +459,29 @@ public sealed partial class TerrainView
     {
         Focus(FocusState.Pointer);
         var point = e.GetCurrentPoint(this);
-        _panning = !point.Properties.IsLeftButtonPressed || e.KeyModifiers.HasFlag(VirtualKeyModifiers.Shift);
-        if (CapturePointer(e.Pointer)) _dragFrom = point.Position;
         e.Handled = true;
+        if (BrushSize > 0 && point.Properties.IsLeftButtonPressed)
+        {
+            StartStroke(e, point.Position);
+            return;
+        }
+
+        _panning = Mode is TerrainViewMode.Game || point.Properties.IsMiddleButtonPressed || (BrushSize <= 0 && !point.Properties.IsLeftButtonPressed) || e.KeyModifiers.HasFlag(VirtualKeyModifiers.Shift);
+        if (CapturePointer(e.Pointer)) _dragFrom = point.Position;
     }
 
     private void OnPointerMoved(object sender, PointerRoutedEventArgs e)
     {
-        if (_dragFrom is not { } from) return;
-
         var to = e.GetCurrentPoint(this).Position;
+        if (_dragFrom is not { } from)
+        {
+            if (BrushSize <= 0) return;
+
+            MoveBrush(to);
+            e.Handled = true;
+            return;
+        }
+
         var (right, down) = ((float) (to.X - from.X), (float) (to.Y - from.Y));
         _dragFrom = to;
 
@@ -357,7 +499,7 @@ public sealed partial class TerrainView
             else
             {
                 // the land follows the pointer
-                Camera.Yaw -= right * DegreesPerPixel;
+                Camera.Yaw += right * DegreesPerPixel;
                 Camera.Pitch += down * DegreesPerPixel;
             }
         }
@@ -369,13 +511,14 @@ public sealed partial class TerrainView
     private void OnPointerReleased(object sender, PointerRoutedEventArgs e)
     {
         _dragFrom = null;
+        EndStroke();
         ReleasePointerCapture(e.Pointer);
         e.Handled = true;
     }
 
     private void OnWheel(object sender, PointerRoutedEventArgs e)
     {
-        if (Mode is not TerrainViewMode.Orbit) return;
+        if (Mode is TerrainViewMode.Walk) return;
 
         lock (_gate)
         {
@@ -384,6 +527,49 @@ public sealed partial class TerrainView
 
         Redraw();
         e.Handled = true;
+    }
+
+    private void StartStroke(PointerRoutedEventArgs e, Point position)
+    {
+        MoveBrush(position);
+        if (_brushAt is null || Heights is not { } heights || !CapturePointer(e.Pointer)) return;
+
+        _stroke = heights;
+        Tell(TerrainBrushAction.Pressed);
+    }
+
+    private void EndStroke()
+    {
+        if (_stroke is null) return;
+
+        lock (_gate)
+        {
+            _stroke = null;
+        }
+
+        Tell(TerrainBrushAction.Released);
+        Redraw();
+    }
+
+    // the brush goes to the ground under a spot of the view. Null when the pointer left it
+    private void MoveBrush(Point? position)
+    {
+        lock (_gate)
+        {
+            _brushAt = position is { } spot && (_stroke ?? Heights) is { } heights
+                ? Camera.Pick((float) spot.X, (float) spot.Y, (float) ActualWidth, (float) ActualHeight, _look.Dpi / 96, heights)
+                : null;
+        }
+
+        Tell(TerrainBrushAction.Moved);
+        Redraw();
+    }
+
+    private void Tell(TerrainBrushAction action)
+    {
+        var at = _brushAt ?? Vector3.Zero;
+        var point = new TerrainBrushPoint(action, at.X, at.Z / (Heights?.Stretch ?? 1), _brushAt is not null);
+        if (BrushCommand is { } command && command.CanExecute(point)) command.Execute(point);
     }
 
     private void OnKeyDown(object sender, KeyRoutedEventArgs e)

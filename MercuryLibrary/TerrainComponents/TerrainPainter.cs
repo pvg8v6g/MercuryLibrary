@@ -4,9 +4,10 @@ using Microsoft.Graphics.Canvas;
 
 namespace MercuryLibrary.TerrainComponents;
 
-// one picture to draw: its size in the page's units, its sharpness, and what's in it
+// one picture to draw: its size in the page's units, its sharpness, and what's in it. The brush is where it is on the land
+// (x and z) and its radius, 0 for none
 internal sealed record TerrainFrame(float Width, float Height, float Dpi, TerrainHeights? Heights, TerrainImage? Ground,
-    float TileSize, float Shading, Vector4 Sky, Matrix4x4 ViewProjection);
+    float TileSize, float Shading, Vector4 Sky, Matrix4x4 ViewProjection, TerrainImage? Overlay, Vector3 Brush, bool Tilted, RockSurface? Rock, GroundDetail? Detail, bool SeesBehind);
 
 /// <summary>
 /// Draws a <see cref="TerrainView"/> for as long as it's shown, on a thread of its own that owns everything it draws

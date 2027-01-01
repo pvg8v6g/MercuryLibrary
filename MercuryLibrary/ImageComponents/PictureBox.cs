@@ -192,6 +192,41 @@ public class PictureBox : PropertyChangedUpdater
         set => SetField(ref field, value);
     } = 5.0f;
 
+    // something lying on the floor under a Water drawn after it (a rock, shells, seaweed): when the water leaves it, it dries
+    // over the style's PropDrySeconds instead of the ground's
+    public bool IsProp
+    {
+        get;
+        set => SetField(ref field, value);
+    }
+
+    // still wet from water that went down round it, for a picture drawn after the Water (a post or a rock standing in it):
+    // how wet it is at WetBottom and below (0 is dry, 1 soaked), drying up to WetTop, both rows in the picture's own pixels
+    // down from the top of its viewport. WetStyle is the water it was in. Work them out with Water.DryingAt
+    public float Wetness
+    {
+        get;
+        set => SetField(ref field, value);
+    }
+
+    public float WetTop
+    {
+        get;
+        set => SetField(ref field, value);
+    }
+
+    public float WetBottom
+    {
+        get;
+        set => SetField(ref field, value);
+    }
+
+    public WaterStyle? WetStyle
+    {
+        get;
+        set => SetField(ref field, value);
+    }
+
     // water standing inside the picture (a trough, a barrel, a fountain's basin): an image the same size as the picture
     // that says, pixel by pixel, between which water heights water shows there (red to green, in pixels, blue where it
     // can show at all). The art pipeline makes it from the 3D model with the picture, so the rim covers the water and

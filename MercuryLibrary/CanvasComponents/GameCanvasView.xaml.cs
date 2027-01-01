@@ -1,4 +1,5 @@
-﻿using System.Collections.ObjectModel;
+﻿using System.Collections.Concurrent;
+using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Diagnostics;
 using System.Numerics;
@@ -227,7 +228,9 @@ public sealed partial class GameCanvasView
         set => SetValue(ImageDpiProperty, value);
     }
 
-    private readonly Dictionary<string, CanvasBitmap> _bitmapCache = new();
+    // looked up and added to without the lock, so an app handing over new sprites never waits for a frame being drawn. Only
+    // letting go of a bitmap takes the lock: a frame may still be drawing it
+    private readonly ConcurrentDictionary<string, CanvasBitmap> _bitmapCache = new();
 
     // plays the EffekseerEffect sprites; made the first time one is drawn
     private readonly EffekseerRenderer _effekseer = new();
@@ -317,10 +320,7 @@ public sealed partial class GameCanvasView
                 foreach (var path in e.NewItems.OfType<PictureBox>().SelectMany(ImagePaths))
                 {
                     // Check if already loaded
-                    lock (_lock)
-                    {
-                        if (_bitmapCache.ContainsKey(path)) continue;
-                    }
+                    if (_bitmapCache.ContainsKey(path)) continue;
 
                     var fullPath = Path.IsPathRooted(path)
                         ? path
@@ -338,10 +338,7 @@ public sealed partial class GameCanvasView
                         continue;
                     }
 
-                    lock (_lock)
-                    {
-                        _bitmapCache[path] = bitmap;
-                    }
+                    _bitmapCache[path] = bitmap;
                 }
 
                 break;
@@ -355,7 +352,7 @@ public sealed partial class GameCanvasView
                     {
                         if (!_bitmapCache.TryGetValue(path, out var bitmap)) continue;
                         bitmap.Dispose();
-                        _bitmapCache.Remove(path);
+                        _bitmapCache.TryRemove(path, out _);
                     }
                 }
 
@@ -380,13 +377,7 @@ public sealed partial class GameCanvasView
             foreach (var path in spriteList.SelectMany(ImagePaths))
             {
                 // Skip if already loaded
-                bool alreadyLoaded;
-                lock (_lock)
-                {
-                    alreadyLoaded = _bitmapCache.ContainsKey(path);
-                }
-
-                if (alreadyLoaded) continue;
+                if (_bitmapCache.ContainsKey(path)) continue;
 
                 var fullPath = Path.IsPathRooted(path)
                     ? path
@@ -394,10 +385,7 @@ public sealed partial class GameCanvasView
 
                 var bitmap = await LoadBitmapAsync(sender, fullPath);
 
-                lock (_lock)
-                {
-                    _bitmapCache[path] = bitmap;
-                }
+                _bitmapCache[path] = bitmap;
 
                 Debug.WriteLine($"[DEBUG_LOG] Loaded bitmap: {path}");
             }
@@ -411,6 +399,18 @@ public sealed partial class GameCanvasView
         if (!string.IsNullOrEmpty(sprite.ImagePath)) yield return sprite.ImagePath;
         if (!string.IsNullOrEmpty(sprite.MaskPath)) yield return sprite.MaskPath;
         if (!string.IsNullOrEmpty(sprite.HeldWaterPath)) yield return sprite.HeldWaterPath;
+    }
+
+    // whether any of the sprite shows. Drawing one costs the same wherever it is, and a big map has many past the edges
+    private static bool IsOnCanvas(PictureBox sprite, CanvasBitmap bitmap, Size canvas)
+    {
+        var (width, height) = sprite.Viewport is { } viewport ? (viewport.Width, viewport.Height) : (bitmap.Size.Width, bitmap.Size.Height);
+        var (reachX, reachY) = (width * Math.Abs(sprite.ScaleX) / 2.0, height * Math.Abs(sprite.ScaleY) / 2.0);
+        if (sprite.Rotate != 0.0f) reachX = reachY = Math.Sqrt((reachX * reachX) + (reachY * reachY));
+
+        // it's scaled and turned about its middle, and smoothing can add a pixel round it
+        var (x, y) = (sprite.X + (width / 2.0), sprite.Y + (height / 2.0));
+        return x + reachX > -1 && y + reachY > -1 && x - reachX < canvas.Width + 1 && y - reachY < canvas.Height + 1;
     }
 
     // the sprite's mask when it has one and it's loaded (call inside the lock)
@@ -482,6 +482,10 @@ public sealed partial class GameCanvasView
                         // the ground rows of the map art, once a SceneDepth is reached: pictures after it with a
                         // GroundRow are hidden where the art stands nearer the camera
                         CanvasRenderTarget? groundRows = null;
+                        SceneDepth? firstDepth = null;
+
+                        // the props lying on the floor so far, for the water after them to dry sooner than the ground
+                        CanvasRenderTarget? props = null;
                         foreach (var sprite in spriteSnapshot)
                         {
                             // the darkness, pushed back by every light in the sprites
@@ -528,16 +532,19 @@ public sealed partial class GameCanvasView
                                 continue;
                             }
 
-                            // who is in front, for the pictures after it
+                            // who is in front, for the pictures after it. Several lie side by side, their rows counted from
+                            // the top of the first one's art
                             if (sprite is SceneDepth depth)
                             {
-                                groundRows?.Dispose();
-                                groundRows = GroundRows(sender, accumulator, depth);
+                                if (GroundRows(sender, accumulator, depth, groundRows, firstDepth ?? depth) is not { } laid) continue;
+
+                                groundRows = laid;
+                                firstDepth ??= depth;
                                 continue;
                             }
 
                             // pictures drawn from code (water, waterfalls, spray, lightning, fog, smoke)
-                            if (SceneDrawing.Draw(sprite, sender, accumulator, seconds)) continue;
+                            if (SceneDrawing.Draw(sprite, sender, accumulator, seconds, props)) continue;
 
                             // a distortion bends everything drawn before it
                             if (sprite is Distortion distortion)
@@ -563,6 +570,16 @@ public sealed partial class GameCanvasView
 
                             if (string.IsNullOrEmpty(sprite.ImagePath)) continue;
                             if (!_bitmapCache.TryGetValue(sprite.ImagePath, out var bitmap)) continue;
+                            if (!IsOnCanvas(sprite, bitmap, accumulator.Size)) continue;
+
+                            if (sprite.IsProp)
+                            {
+                                var isFirst = props is null;
+                                props ??= new CanvasRenderTarget(sender, sender.Size);
+                                using var propDs = props.CreateDrawingSession();
+                                if (isFirst) propDs.Clear(Colors.Transparent);
+                                DrawSprite(propDs, sender, bitmap, sprite, MaskOf(sprite), 1.0f, HeldWaterOf(sprite), seconds, groundRows);
+                            }
 
                             var blend = sprite.BlendMode?.GetAttribute<BlendModeAttribute>()?.BlendMode;
                             if (blend is not null)
@@ -602,6 +619,7 @@ public sealed partial class GameCanvasView
 
                         _effekseer.EndFrame(sender.Device);
                         groundRows?.Dispose();
+                        props?.Dispose();
                     }
 
                     // Draw the final accumulated result to the screen
@@ -816,23 +834,84 @@ public sealed partial class GameCanvasView
         return cut;
     }
 
+    // the wet pictures' shader, read once from the library
+    private static byte[]? _wetShader;
+
+    // the picture with the part the water left still in its underwater colours, drying from the top (see Shaders\WetPicture.hlsl)
+    private static ICanvasImage Wet(ICanvasResourceCreator sender, ICanvasImage image, Rect viewport, PictureBox sprite, WaterStyle style,
+        float dpi, List<IDisposable> disposables)
+    {
+        if (_wetShader is null)
+        {
+            using var stream = typeof(GameCanvasView).Assembly.GetManifestResourceStream("MercuryLibrary.Shaders.WetPicture.bin")
+                               ?? throw new InvalidOperationException("The wet picture shader isn't in the library.");
+            using var memory = new MemoryStream();
+            stream.CopyTo(memory);
+            _wetShader = memory.ToArray();
+        }
+
+        var columns = Math.Max(1, (int) Math.Ceiling(viewport.Width * dpi / 96.0));
+        var rows = Math.Max(1, (int) Math.Ceiling(viewport.Height * dpi / 96.0));
+        var bytes = new byte[columns * rows * 4];
+        for (var y = 0; y < rows; y++)
+        {
+            var row = (y + 0.5f) * 96.0f / dpi;
+            var t = Math.Clamp((row - sprite.WetTop) / Math.Max(sprite.WetBottom - sprite.WetTop, 1.0f), 0.0f, 1.0f);
+            var wet = (byte) Math.Round(t * Math.Clamp(sprite.Wetness, 0.0f, 1.0f) * 255.0f);
+            for (var x = 0; x < columns; x++)
+            {
+                var i = ((y * columns) + x) * 4;
+                bytes[i] = bytes[i + 1] = bytes[i + 2] = wet;
+                bytes[i + 3] = 255;
+            }
+        }
+
+        var amount = CanvasBitmap.CreateFromBytes(sender, bytes, columns, rows, DirectXPixelFormat.B8G8R8A8UIntNormalized, dpi, CanvasAlphaMode.Premultiplied);
+        disposables.Add(amount);
+        var effect = new PixelShaderEffect(_wetShader) { Source1 = image, Source2 = amount };
+        disposables.Add(effect);
+        effect.Properties["WetDarkness"] = style.WetDarkness;
+        style.Bed.Apply(effect.Properties);
+        return effect;
+    }
+
     // the occlusion shader, read once from the library
     private static byte[]? _occlusionShader;
 
     // the map art's ground rows laid over the scene, pixel for pixel: red the map row the ground under each pixel stands
-    // at, far back where there's no art with heights
-    private static CanvasRenderTarget? GroundRows(ICanvasResourceCreatorWithDpi sender, CanvasRenderTarget scene, SceneDepth depth)
+    // at, far back where there's no art with heights. Another art's go in with the ones already laid
+    private static CanvasRenderTarget? GroundRows(ICanvasResourceCreatorWithDpi sender, CanvasRenderTarget scene, SceneDepth depth, CanvasRenderTarget? laid,
+        SceneDepth first)
     {
-        var rows = depth.RowsBitmap(scene.Device);
-        if (rows is null) return null;
+        // art that's off the canvas hides nothing on it. The first one always counts: the rows are counted from it
+        if (depth.Heights is not { } heights) return laid;
+        var placed = new Rect(depth.X, depth.Y, heights.Width * depth.ScaleX, heights.Height * depth.ScaleY);
+        var isOff = placed.Right <= 0 || placed.Bottom <= 0 || placed.Left >= scene.Size.Width || placed.Top >= scene.Size.Height;
+        if (isOff && laid is not null) return laid;
 
-        var target = new CanvasRenderTarget(sender, (float) scene.Size.Width, (float) scene.Size.Height, scene.Dpi,
+        var target = laid ?? new CanvasRenderTarget(sender, (float) scene.Size.Width, (float) scene.Size.Height, scene.Dpi,
             DirectXPixelFormat.R32G32B32A32Float, CanvasAlphaMode.Premultiplied);
         using var ds = target.CreateDrawingSession();
-        ds.Clear(new Vector4(SceneDepth.Never, 0, 0, 1));
-        ds.Blend = CanvasBlend.Copy;
-        var placed = new Rect(depth.X, depth.Y, rows.SizeInPixels.Width * depth.ScaleX, rows.SizeInPixels.Height * depth.ScaleY);
-        ds.DrawImage(rows, placed, new Rect(0, 0, rows.SizeInPixels.Width, rows.SizeInPixels.Height), 1.0f, CanvasImageInterpolation.NearestNeighbor);
+        if (laid is null) ds.Clear(new Vector4(SceneDepth.Never, 0, 0, 1));
+        if (isOff || depth.RowsBitmap(scene.Device) is not { } rows) return target;
+
+        // never with a Copy blend: for an effect that wipes everything outside it too, the rows of the other maps. Every row
+        // is opaque, so it replaces what's under it anyway
+        var all = new Rect(0, 0, rows.SizeInPixels.Width, rows.SizeInPixels.Height);
+        var down = (depth.Y - first.Y) / first.ScaleY;
+        if (down == 0.0f)
+        {
+            ds.DrawImage(rows, placed, all, 1.0f, CanvasImageInterpolation.NearestNeighbor);
+            return target;
+        }
+
+        using var moved = new ColorMatrixEffect
+        {
+            Source = rows,
+            ColorMatrix = new Matrix5x4 { M11 = 1, M22 = 1, M33 = 1, M44 = 1, M51 = down },
+            BufferPrecision = CanvasBufferPrecision.Precision32Float
+        };
+        ds.DrawImage(moved, placed, all, 1.0f, CanvasImageInterpolation.NearestNeighbor);
         return target;
     }
 
@@ -994,6 +1073,12 @@ public sealed partial class GameCanvasView
             if (sprite.Waterline is { } waterline)
             {
                 image = CutAtWaterline(sender, image, viewport, sprite, waterline, bitmap.Dpi, disposables);
+            }
+
+            // Wet: what the water left, still drying
+            if (sprite.Wetness > 0.0f && sprite.WetBottom > sprite.WetTop)
+            {
+                image = Wet(sender, image, viewport, sprite, sprite.WetStyle ?? WaterStyle.Sea, bitmap.Dpi, disposables);
             }
 
             // Color adjustments (neutral values are 0, matching the AnimationEffect defaults)

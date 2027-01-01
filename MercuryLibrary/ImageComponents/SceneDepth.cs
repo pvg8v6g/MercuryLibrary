@@ -21,6 +21,9 @@ namespace MercuryLibrary.ImageComponents;
 /// X and Y are the art's top left corner on the canvas, ScaleX and ScaleY how big a map pixel is on the canvas, the same
 /// as the art's (with the art's scale, place both by their top left corner). Ground rows are in map pixels from the
 /// art's top.
+///
+/// For art of several maps side by side, put in one for each, all before the pictures. They don't overlap, and every
+/// picture's ground row is then counted from the top of the first one's art, whichever art it stands on.
 /// </summary>
 public class SceneDepth : PictureBox
 {

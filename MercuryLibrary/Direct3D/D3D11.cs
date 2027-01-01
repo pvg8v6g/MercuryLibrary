@@ -13,7 +13,9 @@ internal static unsafe class D3D11
     #region Constants
 
     public const uint FormatFloat3 = 6;
+    public const uint FormatFloat2 = 16;
     public const uint FormatRgba8 = 28;
+    public const uint FormatRgba8Screen = 29;
     public const uint FormatDepth32 = 40;
     public const uint FormatIndex32 = 42;
     public const uint FormatBgra8 = 87;
@@ -121,17 +123,18 @@ internal static unsafe class D3D11
 
     public static IntPtr CreateDepthView(IntPtr device, IntPtr resource) => CreateView(device, resource, 10);
 
-    // vertices of a position and a normal, three floats each
-    public static IntPtr CreatePositionNormalLayout(IntPtr device, byte[] vertexShader)
+    // vertices of a position and a normal, three floats each, and two floats more
+    public static IntPtr CreateLandLayout(IntPtr device, byte[] vertexShader)
     {
-        fixed (byte* position = "POSITION\0"u8, normal = "NORMAL\0"u8, code = vertexShader)
+        fixed (byte* position = "POSITION\0"u8, normal = "NORMAL\0"u8, borrowed = "BORROWED\0"u8, code = vertexShader)
         {
-            var elements = stackalloc InputElement[2];
+            var elements = stackalloc InputElement[3];
             elements[0] = new InputElement { Semantic = position, Format = FormatFloat3 };
             elements[1] = new InputElement { Semantic = normal, Format = FormatFloat3, Offset = 12 };
+            elements[2] = new InputElement { Semantic = borrowed, Format = FormatFloat2, Offset = 24 };
             IntPtr result;
             Check(((delegate* unmanaged[Stdcall]<IntPtr, InputElement*, uint, void*, nuint, IntPtr*, int>) Method(device, 11))(
-                device, elements, 2, code, (nuint) vertexShader.Length, &result));
+                device, elements, 3, code, (nuint) vertexShader.Length, &result));
             return result;
         }
     }
@@ -226,10 +229,10 @@ internal static unsafe class D3D11
         ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, IntPtr*, void>) Method(context, 16))(context, 0, 1, &constants);
     }
 
-    public static void SetTexture(IntPtr context, IntPtr view, IntPtr sampler)
+    public static void SetTexture(IntPtr context, uint slot, IntPtr view, IntPtr sampler)
     {
-        ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, IntPtr*, void>) Method(context, 8))(context, 0, 1, &view);
-        ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, IntPtr*, void>) Method(context, 10))(context, 0, 1, &sampler);
+        ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, IntPtr*, void>) Method(context, 8))(context, slot, 1, &view);
+        ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, IntPtr*, void>) Method(context, 10))(context, slot, 1, &sampler);
     }
 
     public static void SetTriangles(IntPtr context, IntPtr vertices, uint stride, IntPtr indices)
@@ -257,12 +260,12 @@ internal static unsafe class D3D11
     public static void DrawIndexed(IntPtr context, uint count) =>
         ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, int, void>) Method(context, 12))(context, count, 0, 0);
 
-    // rowPitch is the bytes in a row of a texture; a buffer has none
-    public static void Update<T>(IntPtr context, IntPtr resource, ReadOnlySpan<T> data, uint rowPitch = 0) where T : unmanaged
+    // rowPitch is the bytes in a row of a texture; a buffer has none. The part is one picture of an array of them
+    public static void Update<T>(IntPtr context, IntPtr resource, ReadOnlySpan<T> data, uint rowPitch = 0, uint part = 0) where T : unmanaged
     {
         fixed (T* p = data)
         {
-            ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, void*, void*, uint, uint, void>) Method(context, 48))(context, resource, 0, null, p, rowPitch, 0);
+            ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, void*, void*, uint, uint, void>) Method(context, 48))(context, resource, part, null, p, rowPitch, 0);
         }
     }
 

@@ -322,6 +322,11 @@ public class PointLight : PictureBox
             if (width <= 0 || height <= 0) return;
         }
 
+        // nothing of it shows
+        var scaleX = ScaleX <= 0 ? 1.0f : ScaleX;
+        var scaleY = ScaleY <= 0 ? 1.0f : ScaleY;
+        if (X + ((left + width) * scaleX) < 0 || Y + ((top + height) * scaleY) < 0 || X + (left * scaleX) > target.Size.Width || Y + (top * scaleY) > target.Size.Height) return;
+
         var size = Math.Max(width, height) + (int) MathF.Ceiling(heights is null ? 0.0f : (heights.Max - heights.Min) * RowsPerUnit);
         using var field = new CanvasRenderTarget(sender, width, height, 96, DirectXPixelFormat.R32G32B32A32Float, CanvasAlphaMode.Premultiplied);
         using var planField = new CanvasRenderTarget(sender, width, height, 96, DirectXPixelFormat.R32G32B32A32Float, CanvasAlphaMode.Premultiplied);
@@ -372,8 +377,6 @@ public class PointLight : PictureBox
                 ds.DrawImage(effect);
             }
 
-            var scaleX = ScaleX <= 0 ? 1.0f : ScaleX;
-            var scaleY = ScaleY <= 0 ? 1.0f : ScaleY;
             using var onto = target.CreateDrawingSession();
             onto.Blend = CanvasBlend.Add;
             onto.DrawImage(box, new Rect(X + (left * scaleX), Y + (top * scaleY), width * scaleX, height * scaleY), new Rect(0, 0, width, height), 1.0f,

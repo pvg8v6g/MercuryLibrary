@@ -6,5 +6,8 @@ public enum TerrainViewMode
     Orbit,
 
     // standing on it, at eye height
-    Walk
+    Walk,
+
+    // straight on from the south with no perspective, at the angle the map is drawn at: the picture a game shows of it
+    Game
 }

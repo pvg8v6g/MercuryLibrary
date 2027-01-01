@@ -7,7 +7,8 @@
 // is above the bed there's water, as deep as the difference. Input 4 is the ground's own heights (optional), pixel for
 // pixel: red the height, blue 1 where there is one, green the lowest level the water could be at and still touch the art
 // there (see shoreHeight). Where there is a height it's the bed, so the water fills the real terrain with a sharp shore;
-// elsewhere the field's bed is used.
+// elsewhere the field's bed is used. Input 5 is how wet what the water has left still is, red the ground and green props,
+// and input 6 is where the scene is a prop (its alpha), which dries at its own speed.
 //
 // Besides the water itself it draws optional shoreline ripples: a web of light on the floor of the shallows along the
 // shore, fading out into the water. They stay on the water.
@@ -15,14 +16,17 @@
 // Splashes are rings spreading out from where something stepped or fell in: up to 8 at once, each (x, y) in map pixels,
 // its age in seconds (below 0 or past its life it's off) and its size (0.3 a footstep, 1 something dropped in).
 
-#define D2D_INPUT_COUNT 5
+#define D2D_INPUT_COUNT 7
 #define D2D_INPUT0_COMPLEX
 #define D2D_INPUT1_COMPLEX
 #define D2D_INPUT2_COMPLEX
 #define D2D_INPUT3_COMPLEX
 #define D2D_INPUT4_COMPLEX
+#define D2D_INPUT5_COMPLEX
+#define D2D_INPUT6_COMPLEX
 #define D2D_REQUIRES_SCENE_POSITION
 #include "d2d1effecthelpers.hlsli"
+#include "WaterBed.hlsli"
 
 // the clock, and how input 2's red (the water's surface) and green (the line the ground is still wet up to) turn back
 // into heights. Every body of water has its own level, so they're read per pixel
@@ -325,12 +329,14 @@ D2D_PS_ENTRY(main)
     // map pixels, so the pattern stays put in the world and scales with the map
     float2 p = (scene - Origin) / PixelScale;
 
-    // above the water: ground the water has just left stays dark and wet for a while
-    if (depth <= 0.0)
-    {
-        float wet = WetDarkness * saturate((LevelMin + levels.g * LevelRange - bed) / 0.04);
-        return float4(here.rgb * (1.0 - wet), here.a);
-    }
+    // what the water has just left keeps its underwater colours, darkened, and gets its own back as it dries. Only up to
+    // the line it's wet to, and only when that's over the surface, so still water has no wet edge
+    float2 wetness = D2DSampleInputAtOffset(5, float2(0, 0)).rg;
+    float prop = D2DSampleInputAtOffset(6, float2(0, 0)).a;
+    float wet = lerp(wetness.r, wetness.g, prop) * saturate((levels.g - levels.r) * LevelRange / 0.04) *
+                saturate((LevelMin + levels.g * LevelRange - bed) / 0.04);
+    float3 bare = lerp(here.rgb, bedLook(here.rgb) * (1.0 - WetDarkness), wet);
+    if (depth <= 0.0) return float4(bare, here.a);
 
     // the flow: rivers carry the pattern downstream, still water drifts a little so it never freezes
     float2 flow = (field.rg * 2.0 - 1.0) * MaxFlow;
@@ -425,7 +431,7 @@ D2D_PS_ENTRY(main)
 
     // looking through the water: the bed bends with the swell, a little more where it's deeper
     float2 bend = slope * Wobble * PixelScale * (0.4 + 0.6 * saturate(d)) * cover;
-    float3 col = D2DSampleInputAtOffset(0, bend).rgb;
+    float3 col = bedLook(D2DSampleInputAtOffset(0, bend).rgb);
 
     // the floor: tinted, brighter in the clear shallows, then a band with more contrast before the drop
     float band = smoothstep(BandStart, BandEnd, d);
@@ -456,5 +462,5 @@ D2D_PS_ENTRY(main)
     col *= 1.0 + shade * 0.5;
     col += GlintColor * 0.75 * clamp(shade, -0.3, 1.0);
 
-    return float4(lerp(here.rgb, col, cover), here.a);
+    return float4(lerp(bare, col, cover), here.a);
 }

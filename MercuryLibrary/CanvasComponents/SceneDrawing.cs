@@ -19,13 +19,15 @@ public static class SceneDrawing
 
     // draws the picture onto the scene over everything drawn on it so far, at the given time on the canvas clock.
     // False when it isn't one of the pictures drawn from code (an image, to be drawn by the caller)
-    public static bool Draw(PictureBox sprite, ICanvasResourceCreatorWithDpi sender, CanvasRenderTarget scene, double seconds)
+    // For a Water, props can be a target the size of the scene with the props lying on its floor drawn on it (IsProp), so
+    // they dry sooner than the ground
+    public static bool Draw(PictureBox sprite, ICanvasResourceCreatorWithDpi sender, CanvasRenderTarget scene, double seconds, CanvasRenderTarget? props = null)
     {
         switch (sprite)
         {
             // water covers the floor drawn before it
             case Water water:
-                water.Draw(sender, scene, seconds);
+                water.Draw(sender, scene, seconds, props);
                 return true;
 
             // a waterfall comes down over the wall drawn before it

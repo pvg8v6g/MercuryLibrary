@@ -103,6 +103,9 @@ public sealed record WaterStyle
     // the depth (in the water's height units) that counts as 1 below: where the floor drops away
     public float DeepDepth { get; init; } = 1.0f;
 
+    // what the water does to the colours of everything under it, before the tint: hue, saturation, contrast, brightness
+    public WaterBed Bed { get; init; } = WaterBed.None;
+
     // the floor's colour is multiplied by this under the water
     public Vector3 Tint { get; init; } = new(0.19f, 0.43f, 0.49f);
 
@@ -152,8 +155,14 @@ public sealed record WaterStyle
     public Vector3 RoughColor { get; init; } = new(0.62f, 0.76f, 0.76f);
     public float RoughStrength { get; init; } = 0.6f;
 
-    // how dark ground the water has just left looks while it's wet (0 to 1)
+    // how dark ground the water has just left looks while it's wet (0 to 1). It has the Bed's colours too, and its own come
+    // back as it dries
     public float WetDarkness { get; init; } = 0.36f;
+
+    // how many seconds what the water leaves takes to dry: ground soaks it up, and it runs off a rock or a post much sooner
+    // (a PictureBox with IsProp, or one given a Wetness)
+    public float GroundDrySeconds { get; init; } = 14.0f;
+    public float PropDrySeconds { get; init; } = 5.0f;
 
     // how deep the water is where it's fully drawn: it fades in over this depth at its edge
     public float EdgeSoftness { get; init; } = 0.03f;

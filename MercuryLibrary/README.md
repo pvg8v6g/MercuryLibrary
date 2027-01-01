@@ -9,9 +9,22 @@ update loops within a modern Windows application using MVVM patterns.
 
 ### Version
 
-Current version: `1.0.44`
+Current version: `10.3.0`
+
+From 10.0.0 on, the version number starts with the .NET version the library is made for:
+
+ - **First number**: the .NET version. `10.x.x` is for .NET 10, and it only changes when the library moves to a new .NET.
+ - **Middle number**: new features. A change that breaks existing code also raises it, and is marked **Breaking** under Changes.
+ - **Last number**: fixes only.
+
+The version before 10.0.0 was 1.0.46. Nothing was left out in between, only the numbering changed.
 
 ### Features
+ - **3D that opens where you were (v10.3.0)**: give a `TerrainView` a `Start` and it first looks at that spot, as near as you say, instead of at the whole of the land.
+ - **Walking behind the art of several maps (v10.2.0)**: put in a `SceneDepth` for each map shown side by side, and pictures hide behind the art of whichever one they're standing on, or reaching over to.
+ - **Water recolours what's under it, and it dries back (v10.1.0)**: a `WaterStyle` has a `Bed`, a `WaterBed` with a `Hue` and how strongly it takes over, `Saturation`, `Contrast` and `Brightness`. Sand, dirt and rock can all look like they belong under the same sea without painting a floor for it. The pictures never change: what the water leaves keeps its underwater colours while it's wet and gets its own back as it dries, from the top down. Water runs off props sooner than ground dries.
+ - **Sharp rock and exact game view in 3D (v1.0.46)**: a `TerrainView` puts a `RockSurface`'s textures on steep faces on the graphics card, sharp from every side and up close, and with `IsGroundTilted` its `Game` view shows the map's own picture pixel for pixel.
+ - **Painting land in 3D (v1.0.45)**: give a `TerrainView` a `BrushSize` and the left button becomes a brush: a ring lies on the ground under the pointer and `BrushCommand` is told where it presses, moves and lets go, in map pixels. What painting does is up to you; set new `Heights` while the stroke goes on and the land changes under the brush. An `Overlay` picture shows over the ground's own, for marking what's painted. The new `Game` mode looks at the land straight on without perspective, at the angle the map is drawn at, so it lines up with a 2D game's own picture pixel for pixel.
  - **Land in 3D (v1.0.44)**: `TerrainView` shows a height map in 3D with a ground picture laid over it. Orbit round it, move over it and zoom, or switch to `Walk` and walk through it at eye height. Level ground shows the picture exactly as it was painted, and slopes are shaded by the way they face. It draws with Direct3D 11 on the device Win2D already uses, so it needs no other package. It draws on a thread of its own, and only when something changes, so the page around it stays free.
  - **Shoreline ripples stay at the foot of tall art (v1.0.43)**: give a `Water` with heights the art's `RowsPerUnit` and its shoreline ripples ring the foot of a spire or pillar standing in the water instead of climbing its sides.
  - **Sun shadows from the heights (v1.0.42)**: `SunShadow` lays the shadows map art throws from the sun or moon over the art, worked out from its `SceneHeights`: cliffs, walls, buildings, rocks and pillars shade the ground and anything lower behind them, with soft edges. Turn `Direction` and `Length` with the clock and they swing round and lengthen toward dusk; they use the same meaning as a `ShadowCast`, so the art's shadows and the characters' agree. It is worked out again only when the sun has moved enough (`Redraw`). `ShadeAt` tells you on the CPU how much of the sun a spot gets, to dim a character in a cliff's shadow or take away their own sun shadow there. Replaces a painted shadow layer.
@@ -65,6 +78,40 @@ Current version: `1.0.44`
  - **Masks (v1.0.31)**: a `PictureBox` can be cut by a greyscale mask image (`MaskPath`): white shows the picture, black or transparent hides it and grey shows it partly. `MaskViewport` picks the part of the mask laid over the picture, so one big mask can cut many tiles. It lets a repeating animated picture show only where it belongs, such as foam along one shore or light ripples in the shallows.
 
 ### Changes
+
+- 10.3.0
+  - `TerrainView.Start`: a `TerrainStart` with `X` and `Y` in map pixels and `Size`, about how many map pixels there are from the top of the view to the bottom. It counts when `Heights` of another size are set, so set it first. None (the default) looks at the whole of the land, as `ResetCamera()` still does.
+- 10.2.1
+  - Fixed: with `TerrainView.IsGroundTilted`, low ground right behind a cliff or a hill showed a copy of the picture on top of it, so anything painted up there seemed to be painted behind it too. The map's camera never sees that ground, so the picture has nothing for it. It now takes its look from the nearest ground further north that does show, mirrored. The `Game` view draws exactly as before.
+- 10.2.0
+  - `GameCanvasView`: pictures and `PointLight`s wholly past the edges of the canvas are no longer drawn. Each one used to cost as much as one in view, so big scenes with many sprites are much faster. Nothing looks different.
+  - `GameCanvasView`: setting or adding to `Sprites` no longer waits for the frame being drawn, which could hold up the app for as long as a frame takes.
+  - Several `SceneDepth`s in the `Sprites` now work together, for art of maps lying side by side. Every `PictureBox.GroundRow` after them is counted from the top of the first one's art: add how many map pixels lower the picture's own art starts. A second one used to take the place of the first. With one `SceneDepth` everything draws as before.
+- 10.1.1
+  - Fixed: with `Heights`, a `Water` was also drawn outside its regions wherever the ground was more than 1 below its own lowest floor, so a shallow lake showed up over a deep sea on the same map.
+- 10.1.0
+  - `WaterStyle.Bed` (`WaterBed`): `Hue` (degrees), `HueStrength` (0 to 1), `Saturation`, `Contrast` and `Brightness` (1 is unchanged) for everything under the water, before its `Tint`. The default, `WaterBed.None`, changes nothing, so water that stands still draws exactly as before.
+  - What the water leaves keeps the `Bed`'s colours, darkened by `WetDarkness`, and fades back to its own. `WaterStyle.GroundDrySeconds` (14) and `PropDrySeconds` (5) say how long each takes.
+  - `PictureBox.IsProp`: something lying on the floor, drawn before the `Water`, dries as a prop instead of as ground.
+  - `Water.DryingAt(x, y)` gives a `WaterDrying`: how far up something standing in the water is still wet, and how wet. `PictureBox.Wetness`, `WetTop`, `WetBottom` and `WetStyle` draw it on a picture that comes after the `Water`.
+  - `SceneDrawing.Draw` has an optional `props` target, for drying props sooner off screen.
+  - **Breaking**: `Water.DryRate` is gone. Drying goes by seconds out of the water, set on the style, not by heights a second.
+
+- 10.0.0
+  - New version numbers: the first number is now the .NET version (see Version above). Code written for 1.0.46 works without changes.
+  - Fix: dragging sideways in `TerrainView`'s `Orbit` view turned the land the wrong way. The near side of the land now follows the pointer: drag right and it goes right.
+- 1.0.46
+  - `TerrainView.Rock`: a `RockSurface` with the kinds of rock (`RockTexture`: a repeating texture and an optional one in patches over it), a `Cover` picture saying where it is, how dark and what's under water (seen through `WaterColor`), and `Shares` when there's more than one kind (up to 8). Faces steeper than about 45 degrees are always rock.
+  - `TerrainView.IsGroundTilted`: the `Ground` picture is the map as its tilted camera draws it, instead of one from straight above.
+  - `TerrainViewMode.Game` lines the map's pixels up with the screen's, so at a `Scale` of 1 (on a screen at 100%) nothing is smoothed.
+  - `TerrainView.Detail` (`GroundDetail`): a sharper picture of the part being looked at, for land too big for one picture. `TerrainView.SpotCommand` is given a `Point` in map pixels whenever the view has moved a little way, so the app can make the next one.
+- 1.0.45
+  - `TerrainView.BrushSize` (map pixels across, 0 for no brush, the default) and `BrushCommand`, an `ICommand` given a `TerrainBrushPoint`: `Action` (`Pressed`, `Moved`, `Released`), `X` and `Y` in map pixels, and `OnLand`. `Moved` also comes without a button down, for showing what's under the pointer. With a brush the right button turns the land or looks round, and the middle button or Shift moves over it.
+  - During a stroke the brush goes by the land as it was when the stroke started, and the camera's height stays put, so ground rising under the brush doesn't push it along.
+  - `TerrainView.Overlay`: a `TerrainImage` laid over the ground's own picture by its transparency, one copy over all the land.
+  - `TerrainViewMode.Game`: north up, no perspective, at the angle of the camera the heights were made for (`TerrainHeights.FromTiltedMap`). Dragging moves, the wheel zooms, and `TerrainCamera.Scale` is how big it draws a map pixel (1 is full size).
+  - New heights with land in the same places keep the triangles there are, so changing them often is quicker.
+  - The demo's Terrain 3D tab has a brush and the game view.
 
 - 1.0.44
   - Added `TerrainView` (namespace `MercuryLibrary.TerrainComponents`), a control showing land in 3D. `Heights` is the land and `Ground` the picture on it, laid on from straight above (none leaves it white). `GroundTileSize` is how many map pixels one copy of the picture covers before it repeats, or 0 (the default) for one copy over all the land. `Shading` (0 to 1) is how much slopes are lit and shaded, and `SkyColor` the background. All can be bound.
@@ -457,6 +504,27 @@ Sprites.Add(ground);
 water.Level = start + (target - start) * progress;
 ```
 
+The colours of what's under the water, and how fast it dries once the water has gone:
+
+```csharp
+water.Style = WaterStyle.Sea with
+{
+    Bed = new WaterBed { Hue = 150, HueStrength = 0.9f, Contrast = 0.8f, Brightness = 0.4f },
+    GroundDrySeconds = 14,
+    PropDrySeconds = 5
+};
+
+// shells on the floor, before the water in Sprites, dry as a prop
+Sprites.Add(new PictureBox { ImagePath = "shells.png", IsProp = true });
+
+// a post drawn after the water: 40 of its pixels to one unit of height
+var drying = water.DryingAt(postX, postY);
+post.Wetness = drying.Wetness;
+post.WetBottom = postHeight - Math.Max(water.DepthAt(postX, postY), 0) * 40;
+post.WetTop = postHeight - drying.Height * 40;
+post.WetStyle = water.Style;
+```
+
 Bodies of water: give regions a `Body` and set each body's level on its own. Regions in the same body drain together.
 
 ```csharp
@@ -525,6 +593,18 @@ Sprites.Add(hero);
 
 // each update: where the hero stands on the ground (their feet's row lifted by their level)
 hero.GroundRow = feetY + (level * depth.RowsPerUnit);
+```
+
+Two maps side by side: a depth for each, and every ground row counted from the top of the first one's art.
+
+```csharp
+var here = new SceneDepth { Heights = heights, RowsPerUnit = 185 };
+var south = new SceneDepth { Heights = southHeights, RowsPerUnit = 185, Y = 1008 };
+Sprites.Add(here);
+Sprites.Add(south);
+
+// the hero stands on the map to the south, whose art starts 1008 map pixels lower
+hero.GroundRow = 1008 + feetY + (level * south.RowsPerUnit);
 ```
 
 Held water, for a prop that holds water (a trough, a barrel, a fountain's basin):
@@ -694,7 +774,18 @@ await scene.SaveAsync(path, CanvasBitmapFileFormat.Png);
 Heights = TerrainHeights.FromTiltedMap(505, 505, levels, step: 2, cameraAngle: 30, rowsPerUnit: 209);
 Ground = await TerrainImage.LoadAsync("Graphics/map_ground.png");
 
-CameraMode = TerrainViewMode.Walk;   // or Orbit
+CameraMode = TerrainViewMode.Walk;   // or Orbit, or Game
+
+// open on a spot instead of the whole land: Start="{x:Bind ViewModel.Start, Mode=OneWay}", set before Heights
+Start = new TerrainStart(504, 300, 700);
+
+// painting: BrushSize="{x:Bind ViewModel.BrushSize}" BrushCommand="{x:Bind ViewModel.BrushCommand}" on the view
+void OnBrush(TerrainBrushPoint point)
+{
+    if (point.Action is TerrainBrushAction.Pressed) StartStroke();
+    if (point.OnLand && IsPainting) RaiseLand(point.X, point.Y);   // then set new Heights
+    if (point.Action is TerrainBrushAction.Released) EndStroke();
+}
 ```
 
 ### Dependencies

@@ -24,6 +24,8 @@ public class Terrain3DViewModel : PropertyChangedUpdater
     private const float RockSlope = 0.004f;
 
     private readonly float[] _land = MakeLand();
+    private readonly byte[] _painted = new byte[Samples * Samples * 4];
+    private bool _painting;
     private TerrainImage? _picture;
     private TerrainImage? _grass;
 
@@ -58,6 +60,8 @@ public class Terrain3DViewModel : PropertyChangedUpdater
     } = OrbitHelp;
 
     private const string OrbitHelp = "Drag to turn round the land. Drag with the right button, or with Shift held, to move over it. The wheel zooms.";
+    private const string GameHelp = "Drag to move over the land. The wheel zooms.";
+    private const string BrushHelp = "With a brush the left button paints the land up, and the right button turns or looks.";
     private const string WalkHelp = "Click the view, then walk with W A S D or the arrow keys, faster with Shift. Drag to look around.";
 
     public bool Walking
@@ -67,10 +71,44 @@ public class Terrain3DViewModel : PropertyChangedUpdater
         {
             if (!SetField(ref field, value)) return;
 
-            CameraMode = value ? TerrainViewMode.Walk : TerrainViewMode.Orbit;
-            Help = value ? WalkHelp : OrbitHelp;
+            if (value) GameView = false;
+            ApplyMode();
         }
     }
+
+    public bool GameView
+    {
+        get;
+        set
+        {
+            if (!SetField(ref field, value)) return;
+
+            if (value) Walking = false;
+            ApplyMode();
+        }
+    }
+
+    // painting the land up by half a level
+    public double BrushSize
+    {
+        get;
+        set => SetField(ref field, value);
+    }
+
+    public string BrushText
+    {
+        get;
+        private set => SetField(ref field, value);
+    } = BrushHelp;
+
+    // what a stroke has touched, in yellow
+    public TerrainImage? Overlay
+    {
+        get;
+        private set => SetField(ref field, value);
+    }
+
+    public TerrainBrushCommand BrushCommand => field ??= new TerrainBrushCommand(Paint);
 
     public double HillHeight
     {
@@ -118,6 +156,48 @@ public class Terrain3DViewModel : PropertyChangedUpdater
         _picture = await Task.Run(() => PaintGround(art));
         _grass = Patch(art, GrassX, GrassY, GrassSize);
         ApplyGround();
+    }
+
+    private void ApplyMode()
+    {
+        CameraMode = Walking ? TerrainViewMode.Walk : GameView ? TerrainViewMode.Game : TerrainViewMode.Orbit;
+        Help = Walking ? WalkHelp : GameView ? GameHelp : OrbitHelp;
+    }
+
+    private void Paint(TerrainBrushPoint point)
+    {
+        BrushText = point.OnLand ? $"{BrushHelp} Now over {point.X:0}, {point.Y:0}." : BrushHelp;
+        if (point.Action is TerrainBrushAction.Pressed)
+        {
+            _painting = true;
+            Array.Clear(_painted);
+        }
+
+        if (point.Action is TerrainBrushAction.Released)
+        {
+            _painting = false;
+            Overlay = null;
+            return;
+        }
+
+        if (!_painting || !point.OnLand) return;
+
+        var reach = (float) BrushSize / 2 / Step;
+        var (x, y) = (point.X / Step, point.Y / Step);
+        for (var row = Math.Max(0, (int) (y - reach)); row <= Math.Min(Samples - 1, (int) (y + reach) + 1); row++)
+        {
+            for (var column = Math.Max(0, (int) (x - reach)); column <= Math.Min(Samples - 1, (int) (x + reach) + 1); column++)
+            {
+                var at = (row * Samples) + column;
+                if (((column - x) * (column - x)) + ((row - y) * (row - y)) > reach * reach || _painted[(at * 4) + 3] > 0) continue;
+
+                _land[at] += 0.5f;
+                (_painted[at * 4], _painted[(at * 4) + 1], _painted[(at * 4) + 3]) = (255, 220, 110);
+            }
+        }
+
+        Overlay = new TerrainImage(Samples, Samples, _painted);
+        ApplyHeights();
     }
 
     private void ApplyHeights() =>
