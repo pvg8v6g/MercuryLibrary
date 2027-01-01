@@ -51,6 +51,25 @@ internal static class EditorShots
 
         report.Add($"land: {met} of {Height / 8 * (Width / 8)} spots met, at most {worst:0.000} pixels or tiles off, {watch.Elapsed.TotalMilliseconds * 1000 / met:0} microseconds each");
 
+        // ground of two textures, running on from map to map
+        scene.Models.Set([]);
+        scene.Brush = null;
+        var one = (await TerrainImage.LoadAsync(Path.Combine(assets, "grass.png")))!;
+        var two = (await TerrainImage.LoadAsync(Path.Combine(assets, "dirt.png")))!;
+        TerrainImage[] textures = [one, two];
+        foreach (var land in all)
+        {
+            var shares = Shares(land);
+            land.Overlay = null;
+            land.Surface = new GroundSurface(textures, [shares]) { RepeatSize = 5.25f };
+        }
+
+        await SceneShots.SaveAsync(renderer, scene, Width, Height, Path.Combine(to, "textures.png"));
+        scene.Camera = new SceneCamera(On(20, -21), 4);
+        await SceneShots.SaveAsync(renderer, scene, Width, Height, Path.Combine(to, "textures_near.png"));
+        scene.Camera = new SceneCamera(On(20, -21), 13);
+        foreach (var land in all) land.Surface = null;
+
         // the models against the picture of each one alone in front of nothing
         scene.Lands.Set([]);
         (scene.Brush, scene.LineWidth) = (null, 0);
@@ -146,6 +165,23 @@ internal static class EditorShots
 
         var sorted = times.Order().ToArray();
         return $"{name}: a frame while painting takes {sorted[45]:0.0} ms, the longest {sorted[^1]:0.0} ms, a change shows after {late.Order().ElementAt(4):0} ms, memory {Process.GetCurrentProcess().WorkingSet64 / 1048576} MB";
+    }
+
+    // a path of the second texture that winds over all the maps
+    private static TerrainImage Shares(SceneLand land)
+    {
+        const int size = 504;
+        var pixels = new byte[size * size * 4];
+        for (var y = 0; y < size; y++)
+        for (var x = 0; x < size; x++)
+        {
+            var (east, south) = (land.At.X + ((x + 0.5f) * 21 / size), ((y + 0.5f) * 21 / size) - land.At.Y);
+            var path = Math.Clamp((1.6f - MathF.Abs(south - 24 - (2 * MathF.Sin(east * 0.5f)))) * 2, 0, 1);
+            var i = ((y * size) + x) * 4;
+            (pixels[i], pixels[i + 1]) = ((byte) (255 - (255 * path)), (byte) (255 * path));
+        }
+
+        return new TerrainImage(size, size, pixels);
     }
 
     private static TerrainImage Stroke(SceneLand land, Vector2 at, float reach)

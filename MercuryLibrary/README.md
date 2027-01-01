@@ -85,6 +85,8 @@ The version before 10.0.0 was 1.0.46. Nothing was left out in between, only the 
   - `Scene` with a `SceneCamera`, a `SceneSun`, and lists of `SceneLand`, `SceneModel` and `SceneEffect`. `ScenePicture` shows one in a `GameCanvasView`; `SceneRenderer` draws one into a `CanvasRenderTarget` of yours. `LoadedModel.LoadAsync` reads a model with its pictures.
   - `SceneWater` puts a `Water` in a `Scene`, with the same look as in 2D. Its depth comes from whatever stands in it. Waterfalls and spray aren't drawn in a scene yet.
   - For map editors: `SceneLand.Overlay` lays a see-through picture over the land and may change every frame, `Scene.Brush` shows a brush's ring that follows the ground, `SceneLand.Hit` and `SceneModel.Hit` find what's under the pointer, and `SceneModel.Opacity` shows a model half there.
+  - Stones stand along the edges of high ground that falls away behind it in a scene, so its far side can be seen and cliffs don't end in thin points. `SceneLand.HasStones` turns them off.
+  - `SceneLand.Surface` is ground made of up to 8 repeating textures with a share of each, instead of one big picture. It stays sharp near by, runs on over the borders of joined lands and takes far less memory.
   - Land that changes keeps showing as it was until its new shape and pictures are ready, and the old ones are given back at once.
   - Parts of an Effekseer effect no longer go missing at random. Effekseer left some of their values unset.
   - Two programs can load the same Effekseer effect at once.
@@ -832,6 +834,7 @@ var hero = await LoadedModel.LoadAsync(@"Graphics\Models\hero\hero.model");
 // 11 tiles from top to bottom, looking 30 degrees down
 var scene = new Scene { Camera = new SceneCamera(new Vector3(0, 0, 0.7f), 11) };
 scene.Lands.Add(new SceneLand { Heights = heights, Ground = ground, Rock = rock });   // as a TerrainView has them
+field.Surface = new GroundSurface(groundTextures, [shares]) { RepeatSize = 5.25f };       // or textures that repeat, in place of Ground
 scene.Waters.Add(new SceneWater(water));   // a Water as in 2D
 scene.Models.Add(new SceneModel(tavern) { At = new Vector3(3, 2, 0) });
 

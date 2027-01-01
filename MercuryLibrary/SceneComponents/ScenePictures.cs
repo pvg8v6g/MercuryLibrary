@@ -41,7 +41,8 @@ internal sealed class ScenePictures(IntPtr device)
 
     public Task<IntPtr> ReadyRocks(IReadOnlyList<RockTexture> kinds) => Ready(kinds, true, () => Make([.. TerrainParts.PicturesOf(kinds)], true, true));
 
-    public Task<IntPtr> ReadyShares(IReadOnlyList<TerrainImage> shares) => Ready(shares, false, () => Make(shares, false, true));
+    // pictures in one array, their colours as they are on the screen
+    public Task<IntPtr> ReadyAll(IReadOnlyList<TerrainImage> pictures) => Ready(pictures, false, () => Make(pictures, false, true));
 
     private Task<IntPtr> Ready(object made, bool isLight, Func<IntPtr> make)
     {

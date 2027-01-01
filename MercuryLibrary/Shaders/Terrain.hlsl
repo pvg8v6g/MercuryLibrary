@@ -231,6 +231,9 @@ float3 Rock(float3 place, float3 n, float dark)
 float3 Ground(float2 at)
 {
     float2 dx = ddx(at), dy = ddy(at);
+#ifdef OWN_GROUND
+    OWN_GROUND(at, dx, dy)
+#endif
     float2 inside = (at - DetailArea.xy) * DetailArea.zw;
     float3 colour;
     [branch] if (DetailArea.z > 0 && all(inside > 0.001) && all(inside < 0.999))
@@ -242,7 +245,7 @@ float3 Ground(float2 at)
 
 // how much rock shows on a face turned this way, for a 3D scene to say otherwise
 #ifndef ROCK_SHOWS
-#define ROCK_SHOWS(normal) 1
+#define ROCK_SHOWS(amount, normal) (amount)
 #endif
 
 float4 pixel(Corner corner) : SV_TARGET
@@ -273,7 +276,7 @@ float4 pixel(Corner corner) : SV_TARGET
     {
         color *= lerp(1, light, Shading);
         float3 cover = Cover.Sample(OverlaySampler, corner.Place.xz * OverlayScale).rgb;
-        float amount = max(saturate((cover.r - 0.35) / 0.15), saturate((0.72 - normal.y) / 0.1)) * ROCK_SHOWS(normal);
+        float amount = ROCK_SHOWS(max(saturate((cover.r - 0.35) / 0.15), saturate((0.72 - normal.y) / 0.1)), normal);
         color = lerp(color, Rock(corner.Place, float3(normal.x, -normal.z, normal.y), cover.g), amount);
         color = lerp(color, Water.rgb, Water.a * cover.b);
     }

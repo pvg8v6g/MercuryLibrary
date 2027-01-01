@@ -53,7 +53,7 @@ public sealed class SceneRenderer : IDisposable
     private record struct PartNumbers(Vector4 Colour, float HoleAt, float Opacity, Vector2 Unused);
 
     [StructLayout(LayoutKind.Sequential)]
-    private record struct Laid(Vector3 At, float TilesPerPixel);
+    private record struct Laid(Vector3 At, float TilesPerPixel, Vector2 TexturesAt, float RepeatsPerTile, float TextureCount);
 
     // one of many props that look the same, as the shader takes it
     [StructLayout(LayoutKind.Sequential)]
@@ -74,7 +74,9 @@ public sealed class SceneRenderer : IDisposable
 
         public LandPicture<TerrainImage> Cover { get; } = new(x => pictures.Ready(x, false), x => pictures.Replaced(x, false));
 
-        public LandPicture<IReadOnlyList<TerrainImage>> Shares { get; } = new(pictures.ReadyShares, x => pictures.Replaced(x, false));
+        public LandPicture<IReadOnlyList<TerrainImage>> Shares { get; } = new(pictures.ReadyAll, x => pictures.Replaced(x, false));
+
+        public LandPicture<IReadOnlyList<TerrainImage>> GroundShares { get; } = new(pictures.ReadyAll, x => pictures.Replaced(x, false));
 
         private LandShape? _shape;
         private Task<LandShape>? _making;
@@ -83,12 +85,13 @@ public sealed class SceneRenderer : IDisposable
         public bool IsMaking => _making is { IsCompleted: false };
 
         // the shape it has now. One that's needed is waited for the first time; a change shows when it's done
-        public LandShape? Shape(TerrainHeights heights, bool isNeeded)
+        public LandShape? Shape(SceneLand land, bool isNeeded)
         {
-            if (_making is null && !ReferenceEquals(_wanted, heights))
+            if (_making is null && land.Heights is { } heights && !ReferenceEquals(_wanted, heights))
             {
+                var (cover, tile, origin) = (land.Rock?.Cover, land.PixelsPerTile, new Vector2(land.At.X, -land.At.Y));
                 _wanted = heights;
-                _making = Task.Run(() => new LandShape(device, heights));
+                _making = Task.Run(() => new LandShape(device, heights, cover, tile, origin));
             }
 
             if (_making is not null && (_making.IsCompleted || (isNeeded && _shape is null)))
@@ -348,9 +351,10 @@ public sealed class SceneRenderer : IDisposable
             // a few at a time, or they'd take the graphics card from the picture that's being drawn
             if (_lands.Values.Count(x => x.IsMaking) + _pictures.Unfinished > MostMaking && !_lands.ContainsKey(land)) continue;
 
-            _ = PartsOf(land).Shape(land.Heights!, false);
+            _ = PartsOf(land).Shape(land, false);
             _ = Pictures(land, false);
             if (land.Rock is { Kinds.Count: > 0 } rock) _ = _pictures.ReadyRocks(rock.Kinds);
+            if (land.Surface is { Textures.Count: > 0 } surface) _ = _pictures.ReadyAll(surface.Textures);
         }
 
         foreach (var model in models.Where(x => eye.Sees(x.At, KeptLand)).Select(x => x.Model).Distinct())
@@ -367,21 +371,23 @@ public sealed class SceneRenderer : IDisposable
         return parts;
     }
 
-    private (IntPtr Ground, IntPtr Detail, IntPtr Cover, IntPtr Shares) Pictures(SceneLand land, bool isNeeded)
+    private (IntPtr Ground, IntPtr GroundShares, IntPtr Detail, IntPtr Cover, IntPtr Shares) Pictures(SceneLand land, bool isNeeded)
     {
         var (parts, rock) = (PartsOf(land), land.Rock);
-        return (parts.Ground.Of(land.Ground, isNeeded), parts.Detail.Of(land.Detail, isNeeded), parts.Cover.Of(rock?.Cover, isNeeded), parts.Shares.Of(rock is { Shares.Count: > 0 } ? rock.Shares : null, isNeeded));
+        return (parts.Ground.Of(land.Surface is null ? land.Ground : null, isNeeded), parts.GroundShares.Of(land.Surface is { Shares.Count: > 0 } surface ? surface.Shares : null, isNeeded), parts.Detail.Of(land.Detail, isNeeded), parts.Cover.Of(rock?.Cover, isNeeded), parts.Shares.Of(rock is { Shares.Count: > 0 } ? rock.Shares : null, isNeeded));
     }
 
     private void SetPictures(SceneLand land)
     {
-        var (ground, detail, cover, shares) = Pictures(land, true);
+        var (ground, groundShares, detail, cover, shares) = Pictures(land, true);
         D3D11.SetTexture(_context, 0, Or(ground, _white), _clamp);
         D3D11.SetTexture(_context, 1, Or(PartsOf(land).Overlay(land.Overlay), _white), _clamp);
         D3D11.SetTexture(_context, 2, Or(detail, _white), _clamp);
         D3D11.SetTexture(_context, 3, Or(cover, _white), _clamp);
         D3D11.SetTexture(_context, 4, Or(shares, _whites), _clamp);
         D3D11.SetTexture(_context, 5, land.Rock is { Kinds.Count: > 0 } rock ? _pictures!.OfRocks(rock.Kinds) : _whites, _wrap);
+        D3D11.SetPicture(_context, 6, land.Surface is { Textures.Count: > 0 } surface ? _pictures!.ReadyAll(surface.Textures).GetAwaiter().GetResult() : _whites);
+        D3D11.SetPicture(_context, 7, Or(groundShares, _whites));
 
         static IntPtr Or(IntPtr view, IntPtr without) => view == IntPtr.Zero ? without : view;
     }
@@ -399,20 +405,21 @@ public sealed class SceneRenderer : IDisposable
         foreach (var land in lands)
         {
             var parts = PartsOf(land);
-            var shape = parts.Shape(land.Heights!, true)!;
+            var shape = parts.Shape(land, true)!;
             var heights = shape.Heights;
+            var hasStones = land is { HasStones: true, Rock.Kinds.Count: > 0 };
 
-            D3D11.Update<Laid>(_context, _laidNumbers, [new Laid(land.At, 1 / land.PixelsPerTile)]);
+            D3D11.Update<Laid>(_context, _laidNumbers, [new Laid(land.At, 1 / land.PixelsPerTile, land.Surface is { } s ? new Vector2(land.At.X - s.Origin.X, s.Origin.Y - land.At.Y) : default, 1 / (land.Surface?.RepeatSize ?? 1), Math.Min(land.Surface?.Textures.Count ?? 0, GroundSurface.MostTextures))]);
             if (isForSun)
             {
-                shape.Draw(_context, IsSeen);
+                shape.Draw(_context, hasStones, IsSeen);
                 continue;
             }
 
             SetPictures(land);
             var ring = brush is { } one ? new Vector3(one.At.X - land.At.X, land.At.Y - one.At.Y, one.Size / 2) * land.PixelsPerTile : default;
             D3D11.Update(_context, _landNumbers, [TerrainParts.ConstantsFor(heights, new TerrainFrame(0, 0, 96, heights, land.Ground, 0, land.Shading, default, default, land.Overlay, ring, land.IsGroundTilted, land.Rock, parts.Detail.Shown, true))]);
-            shape.Draw(_context, IsSeen);
+            shape.Draw(_context, hasStones, IsSeen);
             continue;
 
             bool IsSeen(Vector3 low, Vector3 high) => sight.Sees(land.At + (new Vector3(low.X, -high.Z, low.Y) / land.PixelsPerTile), land.At + (new Vector3(high.X, -low.Z, high.Y) / land.PixelsPerTile), 0);

@@ -12,6 +12,9 @@ public sealed class SceneLand
     /// <summary>The picture on it, one copy over all of it.</summary>
     public TerrainImage? Ground { get; set; }
 
+    /// <summary>Textures on it that repeat, instead of <see cref="Ground"/>.</summary>
+    public GroundSurface? Surface { get; set; }
+
     public RockSurface? Rock { get; set; }
 
     /// <summary>A sharper picture of a part of it.</summary>
@@ -30,6 +33,9 @@ public sealed class SceneLand
 
     /// <summary>How much slopes are lighter or darker by the way they face, 0 to 1.</summary>
     public float Shading { get; set; } = 1;
+
+    /// <summary>Whether stones stand along the edges of high ground that falls away behind it, which couldn't be seen otherwise. It takes <see cref="Rock"/>.</summary>
+    public bool HasStones { get; set; } = true;
 
     public bool IsShown { get; set; } = true;
 

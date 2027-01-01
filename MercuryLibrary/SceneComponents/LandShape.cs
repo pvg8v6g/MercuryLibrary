@@ -17,10 +17,10 @@ internal sealed class LandShape : IDisposable
     // its triangles, and what it fits in, in map pixels from the land's corner with y up
     private readonly record struct Block(uint First, uint Count, Vector3 Low, Vector3 High);
 
-    private readonly Block[] _blocks;
+    private readonly Block[] _blocks, _stones;
     private IntPtr _points, _corners;
 
-    public LandShape(IntPtr device, TerrainHeights heights)
+    public LandShape(IntPtr device, TerrainHeights heights, TerrainImage? cover, float pixelsPerTile, Vector2 origin)
     {
         Heights = heights;
         var (across, down) = ((heights.Columns + BlockSize - 2) / BlockSize, (heights.Rows + BlockSize - 2) / BlockSize);
@@ -28,7 +28,9 @@ internal sealed class LandShape : IDisposable
         Parallel.For(0, made.Length, i => made[i] = Make(heights, i % across * BlockSize, i / across * BlockSize));
 
         _blocks = new Block[made.Length];
-        var corners = new uint[made.Sum(x => x.Corners.Count)];
+        var (stonePoints, stones) = LandRim.Make(heights, cover, pixelsPerTile, origin);
+        var ground = made.Sum(x => x.Corners.Count);
+        var corners = new uint[ground + stones.Sum(x => x.Length)];
         var first = 0;
         for (var i = 0; i < made.Length; i++)
         {
@@ -41,22 +43,42 @@ internal sealed class LandShape : IDisposable
             first += own.Count;
         }
 
-        if (corners.Length == 0) return;
+        _stones = [];
+        if (ground == 0) return;
 
-        _points = D3D11.CreateBuffer<TerrainParts.Vertex>(device, TerrainParts.Corners(heights), D3D11.BindVertices, D3D11.UsageImmutable);
+        // the stones come after the ground, each a block of its own
+        var points = TerrainParts.Corners(heights);
+        var room = points.Length;
+        _stones = new Block[stones.Count];
+        for (var i = 0; i < stones.Count; i++)
+        {
+            var (low, high) = (new Vector3(float.MaxValue), new Vector3(float.MinValue));
+            for (var k = 0; k < stones[i].Length; k++)
+            {
+                var at = stonePoints[(int) stones[i][k]].Position;
+                (low, high) = (Vector3.Min(low, at), Vector3.Max(high, at));
+                corners[first + k] = stones[i][k] + (uint) room;
+            }
+
+            _stones[i] = new Block((uint) first, (uint) stones[i].Length, low, high);
+            first += stones[i].Length;
+        }
+
+        if (stonePoints.Count > 0) points = [.. points, .. stonePoints];
+        _points = D3D11.CreateBuffer<TerrainParts.Vertex>(device, points, D3D11.BindVertices, D3D11.UsageImmutable);
         _corners = D3D11.CreateBuffer<uint>(device, corners, D3D11.BindIndices, D3D11.UsageImmutable);
     }
 
     public TerrainHeights Heights { get; }
 
     /// <summary>Draws the blocks that are in view, neighbours in one go.</summary>
-    public void Draw(IntPtr context, Func<Vector3, Vector3, bool> sees)
+    public void Draw(IntPtr context, bool hasStones, Func<Vector3, Vector3, bool> sees)
     {
         if (_corners == IntPtr.Zero) return;
 
         D3D11.SetTriangles(context, _points, (uint) Marshal.SizeOf<TerrainParts.Vertex>(), _corners);
         var (first, count) = (0u, 0u);
-        foreach (var block in _blocks)
+        foreach (var block in hasStones ? _blocks.Concat(_stones) : _blocks)
         {
             if (block.Count == 0 || !sees(block.Low, block.High)) continue;
 
